@@ -75,7 +75,7 @@ async def send_tg():
                     await bot.send_message(chat_id=int(i[3]), text=f'Поздравляем, вы выиграли аукцион {i[0]}!\nНаписать владельцу: {i[5]}')
                     ids.append(i[6])
             if ids:
-                await db.execute(update(Lot).where(Lot.id.in_(ids)).values(send_tg=True))
+                await db.execute(update(Lot).where(Lot.id.in_(ids)).values(sent_tg=True))
                 await db.commit()
         await asyncio.sleep(60)
 
