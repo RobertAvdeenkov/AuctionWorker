@@ -13,6 +13,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from logger import logger
 import json
 import uuid
+import bcrypt
 
 connection=None
 channel=None
@@ -22,6 +23,7 @@ app=FastAPI()
 class Form(StatesGroup):
     waiting_for_login = State()
     waiting_for_password = State()
+    wait_for_new_password=State()
 
 Token=os.getenv('TOKEN', '')
 
@@ -124,6 +126,45 @@ async def distribution_setting(call: types.CallbackQuery, state:FSMContext):
             await call.message.answer('Успешно!')#type:ignore
             return
 
+@dp.callback_query(F.data=='not_me')
+async def not_me_security(call: types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if name:
+        async with SessionLocal() as db: #type:ignore
+            result=(await db.execute(select(User).filter(User.name==name))).first()
+            if not(result):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            user=result[0]
+            user.token_version+=1
+            await db.commit()
+            await call.message.answer('Успешно! Для предотвращения подобных ситуаций, введите новый пароль') #type:ignore
+            await state.set_state(Form.wait_for_new_password)
+
+@dp.message(Form.wait_for_new_password)
+async def update_password(message:types.Message, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if name and message.text:
+        async with SessionLocal() as db: #type:ignore
+            result=(await db.execute(select(User).filter(User.name==name))).first()
+            if not(result):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            user=result[0]
+            if bcrypt.checkpw(message.text.encode(), user.password.encode()):
+                await message.answer('Пароль должен отличаться! Введите новый')
+                await state.set_state(None)
+                await state.set_state(Form.wait_for_new_password)
+            user.password=(bcrypt.hashpw(message.text.encode(), bcrypt.gensalt())).decode()
+            await db.commit()
+            await message.answer('Успешно! Ваш аккаунт под защитой!')
+            await state.set_state(None)
+            return
+        
 @app.on_event('startup')
 async def startup():
     await bot.delete_webhook(drop_pending_updates=True)

@@ -9,10 +9,11 @@ from models import User
 SECRET=os.getenv('SECRET')
 ALGORITHM=os.getenv('ALGORITHM')
 
-def create_token(user:str,timedelta):
+def create_token(user:str,timedelta, u):
     payload={
         'sub':user,
-        'exp':datetime.utcnow()+timedelta
+        'exp':datetime.utcnow()+timedelta,
+        'version':str(u.token_version)
     }
     return jwt.encode(payload,SECRET,ALGORITHM) #type:ignore
 
@@ -27,3 +28,12 @@ async def get_by_token(token:str, dbs):
     except JWTError:
         raise HTTPException(401,'Неправильный токен!')
     
+async def token_check(token:str, version):
+    try:
+        data=jwt.decode(token,SECRET,algorithms=[ALGORITHM]) #type:ignore
+        if int(data['version'])!=version:
+            raise HTTPException(401,'Неправильный токен')
+    except ExpiredSignatureError:
+        raise HTTPException(401,'Токен протух!')
+    except JWTError:
+        raise HTTPException(401,'Неправильный токен!')

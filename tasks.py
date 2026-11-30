@@ -1,13 +1,13 @@
 from fastapi.routing import APIRouter
 from fastapi.responses import JSONResponse, FileResponse,RedirectResponse
-from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket
+from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket,Request
 from database import get_db
 import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select,text,desc
 from models import User,Lot, Bid,Message
 from logger import logger
-from auth import create_token,get_by_token
+from auth import create_token,get_by_token,token_check
 from datetime import timedelta,datetime
 import redis.asyncio as redis
 import os
@@ -70,26 +70,28 @@ async def reg(db:AsyncSession=Depends(get_db), name=Form(), password=Form()):
     return RedirectResponse('/',status_code=303)
 
 @router.post('/login')
-async def log(db:AsyncSession=Depends(get_db), name=Form(), password=Form()):
+async def log(request:Request,db:AsyncSession=Depends(get_db), name=Form(), password=Form()):
     result=(await db.execute(select(User).filter(User.name==name))).first()
     if not(result): raise HTTPException(401,'Неправильный логин или пароль!')
     user=result[0]
     if not(bcrypt.checkpw(password.encode(), user.password.encode())): 
         raise HTTPException(401,'Неправильный логин или пароль!')
     response=RedirectResponse('/mainpage',status_code=303)
-    refresh=create_token(name, timedelta(days=30))
-    response.set_cookie('access_token', create_token(name, timedelta(minutes=60)),path='/')
+    refresh=create_token(name, timedelta(days=30), u=user.token_version)
+    response.set_cookie('access_token', create_token(name, timedelta(minutes=60), u=user.token_version),path='/')
     response.set_cookie('refresh_token', refresh, max_age=3600*24*30, path='/')
     user.refresh_token=refresh
     await db.commit()
+    await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':user.name,'type':'alert', 'ip':str(request.scope['client'][0])}).encode())) #type:ignore
     return response
 
 @router.post('/refresh')
 async def refresh(refresh_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(refresh_token,db)
+    await token_check(refresh_token, db)
     if not(user.refresh_token==refresh_token): return JSONResponse({'message':'Неправильный токен'},status_code=401)
     response=JSONResponse({'status':'ok'})
-    response.set_cookie('access_token',create_token(user.name, timedelta(hours=1)),path='/')
+    response.set_cookie('access_token',create_token(user.name, timedelta(hours=1), u=user.token_version),path='/')
     return response
 
 @router.get('/logout')
@@ -102,6 +104,7 @@ async def logout():
 @router.post('/lots')
 async def add_lot(data=Body(), access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
+    await token_check(access_token, user.token_version)
     if datetime.strptime(data['ends_at'].replace('T',' '),"%Y-%m-%d %H:%M")<datetime.now():
         raise HTTPException(400,'Дата должна быть позже настоящей!')
     target=Lot(title=data['title'], user_id=user.id, start_price=int(data['price']), current_price=int(data['price']),ends_at=datetime.strptime(data['ends_at'].replace('T',' '), "%Y-%m-%d %H:%M"), contact=data['contact'])
@@ -113,6 +116,7 @@ async def add_lot(data=Body(), access_token=Cookie(), db:AsyncSession=Depends(ge
 @router.get('/lots')
 async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
+    await token_check(access_token, user.token_version)
     data=await r.get(f'{user.name}:lots')
     if data: return {'lots':json.loads(data)}
     lots=(await db.execute(text(f'''
@@ -145,6 +149,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
 @router.post('/lots/{id}/bid')
 async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db), data=Body()):
     user=await get_by_token(access_token,db)
+    await token_check(access_token, user.token_version)
     result=(await db.execute(text(f'''
     select lots.id, lots.current_price, MAX(bids.by), MAX(bids.price), lots.ends_at, lots.title, bids.lot_id
     from lots
@@ -168,12 +173,13 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
     await db.execute(text(f'UPDATE lots set current_price={new_price} where id={id}'))
     if date-datetime.now()<timedelta(minutes=1): await db.execute(text(f'UPDATE lots SET ends_at = datetime(\'now\', \'+1 minute\') WHERE id = {id}'))
     await db.commit()
-    if result[2]!=user.name: await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':result[2], 'title':result[5], 'id':result[0], 'sent':False}).encode())) #type:ignore
+    if result[2]!=user.name: await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':result[2], 'title':result[5], 'id':result[0], 'sent':False, 'type':'bid'}).encode())) #type:ignore
     await r.flushdb()
 
 @router.get('/messages')
 async def messages(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
+    await token_check(access_token, user.token_version)
     data=await r.get(f'{user.name}:messages')
     if data: return {'messages':json.loads(data)}
     result=(await db.execute(select(Message).filter(Message.user_id==user.id).order_by(desc(Message.created_at)))).all()
@@ -187,6 +193,7 @@ async def messages(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
 @router.delete('/lots/{id}')
 async def delete_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
+    await token_check(access_token, user.token_version)
     result=(await db.execute(select(Lot).filter(Lot.id==id))).first()
     if not(result): raise HTTPException(404,'Такого лота нет')
     lot=result[0]
@@ -202,6 +209,7 @@ async def winlots():
 @router.get('/winlots')
 async def load_winlots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
+    await token_check(access_token, user.token_version)
     data=await r.get(f'{user.name}:win')
     if data: return {'lots':json.loads(data)}
     result=(await db.execute(text(f'''
