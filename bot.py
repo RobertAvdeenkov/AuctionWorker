@@ -164,6 +164,12 @@ async def update_password(message:types.Message, state:FSMContext):
             await message.answer('Успешно! Ваш аккаунт под защитой!')
             await state.set_state(None)
             return
+
+@dp.callback_query(F.data=='its_me')
+async def its_me_security(call:types.CallbackQuery, state:FSMContext):
+    if call.message:
+        await call.message.answer('Отлично! Рекомендуем не отключать рассылку')
+    return
         
 @app.on_event('startup')
 async def startup():
