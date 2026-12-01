@@ -123,7 +123,7 @@ async def distribution_setting(call: types.CallbackQuery, state:FSMContext):
             else:
                 user.distribution=False
             await db.commit()
-            await call.message.answer('Успешно!')#type:ignore
+            await call.message.answer('Успешно! Настройки изменены')#type:ignore
             return
 
 @dp.callback_query(F.data=='not_me')
