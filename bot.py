@@ -170,7 +170,23 @@ async def its_me_security(call:types.CallbackQuery, state:FSMContext):
     if call.message:
         await call.message.answer('Отлично! Рекомендуем не отключать рассылку')
     return
-        
+
+@dp.message(Command('logout'))
+async def logout(message:types.Message, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if name:
+        async with SessionLocal() as db: #type:ignore
+            result=(await db.execute(select(User).filter(User.name==name))).first()
+            if not(result):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            user=result[0]
+            user.tg_id=None
+            await db.commit() 
+            await message.answer('Вы вышли из аккаунта. Введите /start, чтобы продолжить')
+
 @app.on_event('startup')
 async def startup():
     await bot.delete_webhook(drop_pending_updates=True)
