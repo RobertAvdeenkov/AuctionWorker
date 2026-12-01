@@ -13,7 +13,7 @@ def create_token(user:str,timedelta, u):
     payload={
         'sub':user,
         'exp':datetime.utcnow()+timedelta,
-        'version':str(u.token_version)
+        'version':str(u)
     }
     return jwt.encode(payload,SECRET,ALGORITHM) #type:ignore
 
