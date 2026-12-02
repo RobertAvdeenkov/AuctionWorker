@@ -75,11 +75,11 @@ async function placeBid(lotId) {
         alert('Введите сумму');
         return;
     }
-
+    const key = crypto.randomUUID()
     const response = await fetchWithAuth(`/lots/${lotId}/bid`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 'amount': Number(amount) })
+        headers: { 'Content-Type': 'application/json', 'Idenpotincy-key':key },
+        body: JSON.stringify({ 'amount': Number(amount)})
     });
 
     if (response.ok) {

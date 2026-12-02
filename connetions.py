@@ -23,10 +23,9 @@ class ConnectionManager:
             logger.info(f'{websocket} disconnected')
             WS_CONNECTION_COUNTER.dec()
 
-    async def broadcast(self, data, redis):
+    async def broadcast(self, data):
         for i in self.connections:
             await i.send_text(json.dumps(data))
-        await redis.flushdb()
         WS_BIDS_COUNTER.inc()
         
 

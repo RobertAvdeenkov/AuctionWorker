@@ -1,6 +1,6 @@
 from fastapi.routing import APIRouter
 from fastapi.responses import JSONResponse, FileResponse,RedirectResponse
-from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket,Request
+from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket,Request, Header
 from database import get_db
 import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,16 @@ router=APIRouter()
 REDIS_URL=os.getenv('REDIS_URL')
 if REDIS_URL:r=redis.from_url(REDIS_URL, decode_responses=True)
 else: r=redis.Redis(decode_responses=True)
+
+async def delete_keys(name:str):
+    cursor=0
+    while True:
+        cursor, keys= await r.scan(cursor=cursor, match=name, count=100)
+        print(keys)
+        if keys:
+            await r.delete(*keys)
+        if cursor==0:
+            break
 
 connection=None
 channel=None
@@ -110,7 +120,7 @@ async def add_lot(data=Body(), access_token=Cookie(), db:AsyncSession=Depends(ge
     target=Lot(title=data['title'], user_id=user.id, start_price=int(data['price']), current_price=int(data['price']),ends_at=datetime.strptime(data['ends_at'].replace('T',' '), "%Y-%m-%d %H:%M"), contact=data['contact'])
     db.add(target)
     await db.commit()
-    await r.flushdb()
+    await delete_keys('lots*')
     LOTS_COUNTER.inc()
 
 @router.get('/lots')
@@ -147,9 +157,12 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     return {'lots':all_lots}
 
 @router.post('/lots/{id}/bid')
-async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db), data=Body()):
+async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db), data=Body(), key:str=Header(None, alias='Idenpotincy-key')):
     user=await get_by_token(access_token,db)
     await token_check(access_token, user.token_version)
+    key_data= await r.get(f'keys:{key}')
+    if key_data: raise HTTPException(409,'Повторный запрос')
+    await r.setex(f'keys:{key}', 3600, str(key))
     result=(await db.execute(text(f'''
     select lots.id, lots.current_price, MAX(bids.by), MAX(bids.price), lots.ends_at, lots.title, bids.lot_id
     from lots
@@ -158,7 +171,7 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
     group by lots.id, bids.lot_id
     '''))).first()
     if not(result): raise HTTPException(404,'Такого лота нет!')
-    date=result[4]
+    date=datetime.strptime(result[4].replace('.000000',''), "%Y-%m-%d %H:%M:%S")
     if date<datetime.now():raise HTTPException(403,'Аукцион закончился')
     new_price=int(data['amount'])
     if new_price>2147483646:raise HTTPException(400,'Достигнута максимальная сумма ставки')
@@ -169,12 +182,12 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
     elif result[3]>new_price:raise HTTPException(400,'Ставка должна быть выше текущей')
     target=Bid(price=int(data['amount']),by=user.name, lot_id=int(id), user_id=user.id)
     db.add(target)
-    await manager.broadcast({'price':int(data['amount']), 'by':user.name, 'lot_id':int(id), 'user_id':user.id, 'type':'bid'}, redis=r)
+    await manager.broadcast({'price':int(data['amount']), 'by':user.name, 'lot_id':int(id), 'user_id':user.id, 'type':'bid'})
     await db.execute(text(f'UPDATE lots set current_price={new_price} where id={id}'))
     if date-datetime.now()<timedelta(minutes=1): await db.execute(text(f'UPDATE lots SET ends_at = datetime(\'now\', \'+1 minute\') WHERE id = {id}'))
     await db.commit()
-    if result[2]!=user.name: await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':result[2], 'title':result[5], 'id':result[0], 'sent':False, 'type':'bid'}).encode())) #type:ignore
-    await r.flushdb()
+    if result[2]!=user.name and result[2]: await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':result[2], 'title':result[5], 'id':result[0], 'sent':False, 'type':'bid'}).encode())) #type:ignore
+    await delete_keys('lots*')
 
 @router.get('/messages')
 async def messages(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
@@ -200,7 +213,7 @@ async def delete_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_
     if lot.user_id!=user.id: raise HTTPException(403,'Вы не владелец лота!')
     await db.delete(lot)
     await db.commit()
-    await r.flushdb()
+    await delete_keys('lots*')
 
 @router.get('/winlot')
 async def winlots():
