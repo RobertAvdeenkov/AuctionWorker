@@ -25,7 +25,7 @@ async def delete_keys(name:str):
     cursor=0
     while True:
         cursor, keys= await r.scan(cursor=cursor, match=name, count=100)
-        print(keys)
+        logger.info(f'ALL KEYS: {await r.keys('*')}')
         if keys:
             await r.delete(*keys)
         if cursor==0:
@@ -171,7 +171,7 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
     group by lots.id, bids.lot_id
     '''))).first()
     if not(result): raise HTTPException(404,'Такого лота нет!')
-    date=datetime.strptime(result[4].replace('.000000',''), "%Y-%m-%d %H:%M:%S")
+    date=result[4]
     if date<datetime.now():raise HTTPException(403,'Аукцион закончился')
     new_price=int(data['amount'])
     if new_price>2147483646:raise HTTPException(400,'Достигнута максимальная сумма ставки')
