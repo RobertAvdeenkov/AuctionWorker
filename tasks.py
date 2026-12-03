@@ -25,7 +25,6 @@ async def delete_keys(name:str):
     cursor=0
     while True:
         cursor, keys= await r.scan(cursor=cursor, match=name, count=100)
-        logger.info(f'ALL KEYS: {await r.keys('*')}')
         if keys:
             await r.delete(*keys)
         if cursor==0:
