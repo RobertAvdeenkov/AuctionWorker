@@ -127,7 +127,7 @@ async def add_lot(data=Body(), access_token=Cookie(), db:AsyncSession=Depends(ge
 async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
     await token_check(access_token, user.token_version)
-    data=await r.get(f'{user.name}:lots')
+    data=await r.get(f'lots:{user.name}')
     if data: return {'lots':json.loads(data)}
     lots=(await db.execute(text(f'''
     SELECT 
@@ -153,7 +153,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
             try: all_lots.append({'id':i[0], 'title':i[1],'current_price':i[2],'ends_at':i[3].strftime("%Y-%m-%d %H:%M"), 'leader':i[5], 'contact':i[4], 'is_owner':1 if i[-1]==user.id else 0})
             except Exception as e: break
     ACTIVE_LOTS_COUNTER.set(len(all_lots))
-    await r.setex(f'{user.name}:lots',60, json.dumps(all_lots))
+    await r.setex(f'lots:{user.name}',60, json.dumps(all_lots))
     return {'lots':all_lots}
 
 @router.post('/lots/{id}/bid')
