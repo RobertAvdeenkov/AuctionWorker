@@ -11,8 +11,7 @@ import asyncio
 import os
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from logger import logger
-import json
-import uuid
+from tasks import manager,r
 import bcrypt
 
 connection=None
@@ -99,6 +98,7 @@ async def settings(call: types.CallbackQuery, state:FSMContext):
                 return
             user=result[0]
             builder.button(text=f'{'Включить' if not(user.distribution) else 'Отключить'} рассылку', callback_data='distribution')
+            builder.button(text=f'{'Включить' if not(user.fa2) else 'Отключить'} двойную аутентификацию', callback_data='auth_setting')
             await call.message.answer('Настройки', reply_markup=builder.as_markup())#type:ignore
             return
     else:
@@ -126,6 +126,27 @@ async def distribution_setting(call: types.CallbackQuery, state:FSMContext):
             await call.message.answer('Успешно! Настройки изменены')#type:ignore
             return
 
+@dp.callback_query(F.data=='auth_setting')
+async def auth_setting(call: types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if name:
+        builder=InlineKeyboardBuilder()
+        async with SessionLocal() as db: #type:ignore
+            result=(await db.execute(select(User).filter(User.name==name))).first()
+            if not(result):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            user=result[0]
+            if user.fa2==False:
+                user.fa2=True
+            else:
+                user.fa2=False
+            await db.commit()
+            await call.message.answer('Успешно! Настройки изменены')#type:ignore
+            return
+
 @dp.callback_query(F.data=='not_me')
 async def not_me_security(call: types.CallbackQuery, state:FSMContext):
     data=await state.get_data()
@@ -137,9 +158,12 @@ async def not_me_security(call: types.CallbackQuery, state:FSMContext):
                 await call.message.answer('Произошла ошибка')#type:ignore
                 await state.clear()
                 return
+            session_id=call.message.text.split('Session_id')[1].strip() #type:ignore
+            await manager.authsend({'id':session_id, 'type':'decline'})
             user=result[0]
             user.token_version+=1
             await db.commit()
+
             await call.message.answer('Успешно! Для предотвращения подобных ситуаций, введите новый пароль') #type:ignore
             await state.set_state(Form.wait_for_new_password)
 
@@ -167,8 +191,20 @@ async def update_password(message:types.Message, state:FSMContext):
 
 @dp.callback_query(F.data=='its_me')
 async def its_me_security(call:types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
     if call.message:
+        async with SessionLocal() as db: #type:ignore
+            result=(await db.execute(select(User).filter(User.name==name))).first()
+            if not(result):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+        user=result[0]
+        session_id=call.message.text.split('Session_id')[1].strip() #type:ignore
         await call.message.answer('Отлично! Рекомендуем не отключать рассылку')
+        await r.setex(f'2fa_confirmed:{session_id}', 300, user.id)
+        await manager.authsend({'id':session_id, 'type':'access'})
     return
 
 @dp.message(Command('logout'))

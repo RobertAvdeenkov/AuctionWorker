@@ -59,7 +59,7 @@ async def main():
                             builder.button(text='Это не я!', callback_data='not_me')
                             builder.button(text='Это я!', callback_data='its_me')
                             builder.adjust(2)
-                            await bot.send_message(chat_id=int(user.tg_id), text=f'Кто-то вошел в ваш аккаунт! Это были вы?\nIP: {body['ip']}', reply_markup=builder.as_markup())
+                            await bot.send_message(chat_id=int(user.tg_id), text=f'Кто-то вошел в ваш аккаунт! Это были вы?\nIP: {body['ip']}\nSession_id: {body['session_id']}', reply_markup=builder.as_markup())
 
     await queue.consume(callback) #type:ignore
 

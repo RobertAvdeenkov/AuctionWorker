@@ -1,6 +1,6 @@
 from fastapi.routing import APIRouter
 from fastapi.responses import JSONResponse, FileResponse,RedirectResponse
-from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket,Request, Header
+from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket,Request, Header,Query
 from database import get_db
 import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,7 @@ import aio_pika as pika
 import json
 from connetions import ConnectionManager
 from prometheus_client import Counter,Gauge
+import secrets
 
 router=APIRouter()
 REDIS_URL=os.getenv('REDIS_URL')
@@ -58,6 +59,10 @@ async def mainpage():
 async def mail():
     return FileResponse('templates/messages.html')
 
+@router.get('/2fa')
+async def fa2():
+    return FileResponse('templates/2fa.html')
+
 @router.websocket('/ws/lots')
 async def web_lost(websocket:WebSocket, access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     await get_by_token(access_token,db)
@@ -67,6 +72,15 @@ async def web_lost(websocket:WebSocket, access_token=Cookie(), db:AsyncSession=D
             await websocket.receive_text()
         except:
             await manager.disconnect(websocket)
+
+@router.websocket('/ws/authentication')
+async def authentication(websocket:WebSocket):
+    await manager.auth_connect(websocket)
+    while True:
+        try:
+            await websocket.receive_text()
+        except:
+            await manager.auth_disconnect(websocket)
 
 @router.post('/reg')
 async def reg(db:AsyncSession=Depends(get_db), name=Form(), password=Form()):
@@ -86,14 +100,21 @@ async def log(request:Request,db:AsyncSession=Depends(get_db), name=Form(), pass
     if not(bcrypt.checkpw(password.encode(), user.password.encode())): 
         raise HTTPException(401,'Неправильный логин или пароль!')
     response=RedirectResponse('/mainpage',status_code=303)
-    refresh=create_token(name, timedelta(days=30), u=user.token_version)
-    response.set_cookie('access_token', create_token(name, timedelta(minutes=60), u=user.token_version),path='/')
-    response.set_cookie('refresh_token', refresh, max_age=3600*24*30, path='/')
-    user.refresh_token=refresh
-    await db.commit()
-    await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':user.name,'type':'alert', 'ip':str(request.scope['client'][0])}).encode())) #type:ignore
-    return response
-
+    session_id=secrets.token_hex(16)
+    await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':user.name,'type':'alert', 'ip':str(request.scope['client'][0]), 'session_id':session_id}).encode())) #type:ignore
+    if not(user.fa2):
+        response=RedirectResponse('/mainpage',status_code=303)
+        refresh=create_token(name, timedelta(days=30), u=user.token_version)
+        response.set_cookie('access_token', create_token(name, timedelta(minutes=60), u=user.token_version),path='/')
+        response.set_cookie('refresh_token', refresh, max_age=3600*24*30, path='/')
+        user.refresh_token=refresh
+        await db.commit()
+        return response
+    else:
+        await r.setex(f'2fa:{session_id}', 300, user.id)
+        response=RedirectResponse(f'/2fa?session_id={session_id}', status_code=303)
+        return response
+    
 @router.post('/refresh')
 async def refresh(refresh_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(refresh_token,db)
@@ -101,6 +122,19 @@ async def refresh(refresh_token=Cookie(), db:AsyncSession=Depends(get_db)):
     if not(user.refresh_token==refresh_token): return JSONResponse({'message':'Неправильный токен'},status_code=401)
     response=JSONResponse({'status':'ok'})
     response.set_cookie('access_token',create_token(user.name, timedelta(hours=1), u=user.token_version),path='/')
+    return response
+
+@router.get('/confirm')
+async def confirm(session_id=Query(), db:AsyncSession=Depends(get_db)):
+    user_id=await r.get(f'2fa_confirmed:{session_id}')
+    if not(user_id): return RedirectResponse('/', status_code=303)
+    result=(await db.execute(select(User).filter(User.id==id))).first()
+    if not result: raise HTTPException(404,'Такого пользователя нет')
+    user=result[0]
+    refresh=create_token(user.name, timedelta(days=30), u=user.token_version)
+    response=RedirectResponse('/mainpage',status_code=303)
+    response.set_cookie('access_token', create_token(user.name, timedelta(minutes=60), u=user.token_version),path='/')
+    response.set_cookie('refresh_token', refresh, max_age=3600*24*30, path='/')
     return response
 
 @router.get('/logout')

@@ -11,6 +11,7 @@ class User(Base):
     refresh_token=Column(String, default='')
     tg_id=Column(String, nullable=True)
     distribution=Column(Boolean,default=False)
+    fa2=Column(Boolean, default=False)
     token_version=Column(Integer, default=1)
 
     lots=relationship('Lot',back_populates='user')

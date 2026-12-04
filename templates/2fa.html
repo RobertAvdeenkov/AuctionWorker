@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Подтверждение</title>
+
+    </head>
+    <style>
+        @import url('templates/style.css');
+    </style>
+    <div class="frame">
+        <h2>Без паники!</h2>
+        <h3>У аккаунта подключена двухфакторная аутентификация!<br>Если это Вы, то подтвердите в Вашем Телеграмм</h3>
+    </div>
+    <p></p>
+</html>
+<script src="templates/scripts.js"></script>
+<script>
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('session_id');
+    const ws = new WebSocket(`wss://${window.location.host}/ws/authentication`);
+
+    if (!params.has('session_id')){
+        window.location.href="/"
+        ws.close()
+        return
+    }
+
+    ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.id === sessionId && data.type === 'access') {
+            window.location.href=`/confirm?session_id=${data.id}`
+            ws.close()
+        }
+        if (data.id === sessionId && data.type === 'decline'){
+            window.location.href="/"
+            ws.close()
+        } 
+    };
+</script>
