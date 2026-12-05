@@ -159,7 +159,7 @@ async def not_me_security(call: types.CallbackQuery, state:FSMContext):
                 await call.message.answer('Произошла ошибка')#type:ignore
                 await state.clear()
                 return
-            session_id=call.message.text.split('Session_id')[1].strip() #type:ignore
+            session_id=call.message.text.split('Session_id:')[1].strip() #type:ignore
             await r.publish('auth_ws', json.dumps({'id':session_id, 'type':'decline'}))
             user=result[0]
             user.token_version+=1
