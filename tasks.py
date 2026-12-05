@@ -23,6 +23,8 @@ REDIS_URL=os.getenv('REDIS_URL')
 if REDIS_URL:r=redis.from_url(REDIS_URL, decode_responses=True)
 else: r=redis.Redis(decode_responses=True)
 
+background_tasks=set()
+
 async def delete_keys(name:str):
     cursor=0
     while True:
@@ -31,6 +33,12 @@ async def delete_keys(name:str):
             await r.delete(*keys)
         if cursor==0:
             break
+
+def spawn(coro):
+    t = asyncio.create_task(coro)
+    background_tasks.add(t)
+    t.add_done_callback(background_tasks.discard)
+    return t
 
 connection=None
 channel=None
@@ -50,7 +58,7 @@ async def startup():
     global connection,channel
     connection=await pika.connect_robust(os.getenv('RABBITMQ_URL',None))
     channel=await connection.channel()
-    asyncio.create_task(listen_for_auth())
+    spawn(listen_for_auth())
 
 @router.get('/')
 async def login():
