@@ -24,7 +24,6 @@
     if (!params.has('session_id')){
         window.location.href="/"
         ws.close()
-        return
     }
 
     ws.onmessage = (event) => {
