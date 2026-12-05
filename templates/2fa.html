@@ -26,8 +26,14 @@
         ws.close()
     }
 
+    ws.onopen = () => console.log('WS connected');
+    ws.onerror = (e) => console.log('WS error:', e);
+    ws.onclose = () => console.log('WS closed');
+
     ws.onmessage = (event) => {
+        console.log(event.data)
         const data = JSON.parse(event.data);
+        console.log('data.id:', data.id, 'sessionId:', sessionId);
         if (data.id === sessionId && data.type === 'access') {
             window.location.href=`/confirm?session_id=${data.id}`
             ws.close()
