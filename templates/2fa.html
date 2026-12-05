@@ -35,6 +35,7 @@
         const data = JSON.parse(event.data);
         console.log('data.id:', data.id, 'sessionId:', sessionId);
         if (data.id === sessionId && data.type === 'access') {
+            console.log('access')
             window.location.href=`/confirm?session_id=${data.id}`
             ws.close()
         }
