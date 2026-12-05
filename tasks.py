@@ -50,8 +50,9 @@ async def listen_for_auth():
     pubsub=r.pubsub()
     await pubsub.subscribe('auth_ws')
     async for message in pubsub.listen():
-        data=json.loads(message)
-        await manager.authsend(data)
+        if message['type']=='message':
+            data=json.loads(message['data'])
+            await manager.authsend(data)
 
 @router.on_event('startup')
 async def startup():
