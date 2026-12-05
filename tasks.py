@@ -146,7 +146,7 @@ async def refresh(refresh_token=Cookie(), db:AsyncSession=Depends(get_db)):
 async def confirm(session_id=Query(), db:AsyncSession=Depends(get_db)):
     user_id=await r.get(f'2fa_confirmed:{session_id}')
     if not(user_id): return RedirectResponse('/', status_code=303)
-    result=(await db.execute(select(User).filter(User.id==id))).first()
+    result=(await db.execute(select(User).filter(User.id==int(user_id)))).first()
     if not result: raise HTTPException(404,'Такого пользователя нет')
     user=result[0]
     refresh=create_token(user.name, timedelta(days=30), u=user.token_version)
