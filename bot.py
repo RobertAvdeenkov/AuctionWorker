@@ -13,6 +13,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from logger import logger
 from tasks import manager,r
 import bcrypt
+import json
 
 connection=None
 channel=None
@@ -159,7 +160,7 @@ async def not_me_security(call: types.CallbackQuery, state:FSMContext):
                 await state.clear()
                 return
             session_id=call.message.text.split('Session_id')[1].strip() #type:ignore
-            await manager.authsend({'id':session_id, 'type':'decline'})
+            await r.publish('auth_ws', json.dumps({'id':session_id, 'type':'decline'}))
             user=result[0]
             user.token_version+=1
             await db.commit()
@@ -204,7 +205,7 @@ async def its_me_security(call:types.CallbackQuery, state:FSMContext):
         session_id=call.message.text.split('Session_id')[1].strip() #type:ignore
         await call.message.answer('Отлично! Рекомендуем не отключать рассылку')
         await r.setex(f'2fa_confirmed:{session_id}', 300, user.id)
-        await manager.authsend({'id':session_id, 'type':'access'})
+        await r.publish('auth_ws', json.dumps({'id':session_id, 'type':'access'}))
     return
 
 @dp.message(Command('logout'))
@@ -225,6 +226,7 @@ async def logout(message:types.Message, state:FSMContext):
 
 @app.on_event('startup')
 async def startup():
+    logger.info('started TG bot')
     await bot.delete_webhook(drop_pending_updates=True)
     spawn(dp.start_polling(bot))
 

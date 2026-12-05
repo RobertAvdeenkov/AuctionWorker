@@ -16,6 +16,7 @@ import json
 from connetions import ConnectionManager
 from prometheus_client import Counter,Gauge
 import secrets
+import asyncio
 
 router=APIRouter()
 REDIS_URL=os.getenv('REDIS_URL')
@@ -37,11 +38,19 @@ manager=ConnectionManager()
 LOTS_COUNTER=Counter('lots_counter','Created lots counter')
 ACTIVE_LOTS_COUNTER=Gauge('active_lots_counter','Active lots counter')
 
+async def listen_for_auth():
+    pubsub=r.pubsub()
+    await pubsub.subscribe('auth_ws')
+    async for message in pubsub.listen():
+        data=json.loads(message)
+        await manager.authsend(data)
+
 @router.on_event('startup')
 async def startup():
     global connection,channel
     connection=await pika.connect_robust(os.getenv('RABBITMQ_URL',None))
     channel=await connection.channel()
+    asyncio.create_task(listen_for_auth())
 
 @router.get('/')
 async def login():
