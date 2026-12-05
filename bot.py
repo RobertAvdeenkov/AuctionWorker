@@ -160,7 +160,6 @@ async def not_me_security(call: types.CallbackQuery, state:FSMContext):
                 await state.clear()
                 return
             session_id=call.message.text.split('Session_id:')[1].strip() #type: ignore
-            logger.info(session_id)
             await r.publish('auth_ws', json.dumps({'id':session_id, 'type':'decline'}))
             user=result[0]
             user.token_version+=1
@@ -203,7 +202,7 @@ async def its_me_security(call:types.CallbackQuery, state:FSMContext):
                 await state.clear()
                 return
         user=result[0]
-        session_id=call.message.text.split('Session_id')[1].strip() #type:ignore
+        session_id=call.message.text.split('Session_id:')[1].strip() #type:ignore
         await call.message.answer('Отлично! Рекомендуем не отключать рассылку')
         await r.setex(f'2fa_confirmed:{session_id}', 300, user.id)
         await r.publish('auth_ws', json.dumps({'id':session_id, 'type':'access'}))
