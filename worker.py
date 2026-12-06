@@ -52,7 +52,7 @@ async def main():
                                 logger.info('TG message was sent')
                         except:
                             logger.info('Retry message started')
-                            await channel.default_exchange.publish(message=pika.Message(json.dumps({'title':body['title'], 'user':body['user'], 'sent':True, 'id':target.id, 'tg':user.tg_id}).encode()), routing_key='retry') #type:ignore
+                            await channel.default_exchange.publish(message=pika.Message(json.dumps({'title':body['title'], 'user':body['user'], 'sent':True, 'id':target.id, 'tg':user.tg_id, 'type':'retry'}).encode()), routing_key='retry') #type:ignore
                     elif body['type']=='alert':
                         if user.distribution and TOKEN and user.tg_id:
                             builder=InlineKeyboardBuilder()
@@ -88,6 +88,23 @@ async def send_tg():
                 await db.commit()
         await asyncio.sleep(60)
 
+async def send_5min_tg():
+    while True:
+        async with SessionLocal() as db: #type:ignore
+            result=(await db.execute(text('''
+            select lots.id, lots.title, bids.user_id, bids.lot_id, users.tg_id, users.id, users.distribution
+            from lots
+            INNER JOIN bids on bids.lot_id=lots.id
+            INNER JOIN users on bids.user_id=users.id
+            where lots.ends_at - CURRENT_TIMESTAMP < INTERVAL \'5 minutes\' and lots.ends_at>CURRENT_TIMESTAMP and warned=0
+            '''))).all()
+            data=[]
+            for i in result:
+                if i[6]:
+                    data.append({'title':i[1], 'tg':i[4], 'lot_id':i[0]})
+            await channel.default_exchange.publish(routing_key='retry_queue', message=pika.Message(json.dumps({'type':'alert', 'tasks':json.dumps(data)}).encode())) #type:ignore
+        await asyncio.sleep(60)
+
 @app.on_event('startup')
 async def startup():
     global channel,connection
@@ -95,6 +112,7 @@ async def startup():
     channel=await connection.channel()
     spawn(main())
     spawn(send_tg())
+    spawn(send_5min_tg())
     logger.info('Main worker Started')
 
 @app.get('/')

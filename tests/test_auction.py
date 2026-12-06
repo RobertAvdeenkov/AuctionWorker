@@ -125,7 +125,7 @@ async def test_bids():
     await fetch('/reg','post',data={'name':'test','password':'123'})
     await fetch('/reg','post',data={'name':'new','password':'123'})
     await fetch('/lots','post', jsondata={'title':'test','price':'100','ends_at':'2026-12-31T21:20','contact':'123'}, cookies={'access_token':create_token('test',timedelta(hours=1),1)})
-    response=await fetch('/lots/1/bid', 'post', cookies={'access_token':create_token('test', timedelta(hours=1),1)}, jsondata={'amount':'1200'}, headers={'Idenpotincy-key':'1234'})
+    response=await fetch('/lots/1/bid', 'post', cookies={'access_token':create_token('test', timedelta(hours=1),1)}, jsondata={'amount':'1200'}, headers={'Idenpotincy-key':secrets.token_hex(16)})
     assert response==200
 
 async def test_bids_same_token():
@@ -135,6 +135,15 @@ async def test_bids_same_token():
     await fetch('/lots/1/bid', 'post', cookies={'access_token':create_token('new', timedelta(hours=1),1)}, jsondata={'amount':'1200'}, json=True, headers={'Idenpotincy-key':'123'})
     response=await fetch('/lots/1/bid', 'post', cookies={'access_token':create_token('new', timedelta(hours=1),1)}, jsondata={'amount':'1200'}, headers={'Idenpotincy-key':'123'})
     assert response==409
+
+async def test_confirm():
+    await r.setex(f'fa_confirmed:123', 60, 1)
+    response=await fetch(f'/confirm?session_id=123', 'get')
+    assert response==303
+
+async def test_wrong_confirm():
+    response=await fetch(f'/confirm?session_id=invalid', 'get')
+    assert response==303
 
 async def test_logout():
     response=await fetch('/logout','get')

@@ -6,6 +6,9 @@ import asyncio
 import json
 from tasks import r
 from aiogram import Bot
+from database import SessionLocal
+from sqlalchemy import update
+from models import Lot
 
 app=FastAPI()
 
@@ -31,17 +34,26 @@ async def main():
     async def callback(message:pika.IncomingMessage):
         async with message.process():
             body=json.loads(message.body.decode())
-            count=await r.get(f'{body['id']}:tg:message')
-            if count: count=int(count)+1
-            else: count=1
-            if count>3:
-                await channel.default_exchange.publish(message=pika.Message(json.dumps({'id':body['id']}).encode()), routing_key='dlx_queue') #type:ignore
-            try:
-                await bot.send_message(chat_id=int(body['tg']), text=f'Вашу ставку в {body['title']} перебили!')
-            except:
-                await r.set((f'{body['id']}:tg:message'), count)
-                await channel.default_exchange.publish(routing_key='retry', message=pika.Message(json.dumps({'tg':body['tg'], 'id':body['id'], 'title':body['title']}).encode())) #type:ignore
-
+            if body['type']=='retry':
+                count=await r.get(f'{body['id']}:tg:message')
+                if count: count=int(count)+1
+                else: count=1
+                if count>3:
+                    await channel.default_exchange.publish(message=pika.Message(json.dumps({'id':body['id']}).encode()), routing_key='dlx_queue') #type:ignore
+                try:
+                    await bot.send_message(chat_id=int(body['tg']), text=f'Вашу ставку в {body['title']} перебили!')
+                except:
+                    await r.set((f'{body['id']}:tg:message'), count)
+                    await channel.default_exchange.publish(routing_key='retry', message=pika.Message(json.dumps({'tg':body['tg'], 'id':body['id'], 'title':body['title'], 'type':'retry'}).encode())) #type:ignore
+            elif body['type']=='alert':
+                data=json.loads(body['tasks'])
+                ids=[]
+                for i in data:
+                    await bot.send_message(chat_id=int(i['tg']), text=f'Лот {i['title']} скоро закрывается!\nУспейте сделать ставку')
+                    ids.append(int(i['lot_id']))
+                if ids:
+                    async with SessionLocal() as db: #type:ignore
+                        await db.execute(update(Lot).where(Lot.id.in_(ids)).values(warned=True))
     await queue.consume(callback) #type:ignore
 
     try:
