@@ -96,7 +96,7 @@ async def send_5min_tg():
             from lots
             INNER JOIN bids on bids.lot_id=lots.id
             INNER JOIN users on bids.user_id=users.id
-            where lots.ends_at - CURRENT_TIMESTAMP < INTERVAL \'5 minutes\' and lots.ends_at>CURRENT_TIMESTAMP and warned=0
+            where lots.ends_at - CURRENT_TIMESTAMP < INTERVAL \'5 minutes\' and lots.ends_at>CURRENT_TIMESTAMP and warned=FALSE
             '''))).all()
             data=[]
             for i in result:
