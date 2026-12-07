@@ -54,6 +54,7 @@ async def main():
                 if ids:
                     async with SessionLocal() as db: #type:ignore
                         await db.execute(update(Lot).where(Lot.id.in_(ids)).values(warned=True))
+                        await db.commit()
     await queue.consume(callback) #type:ignore
 
     try:
