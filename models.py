@@ -29,6 +29,7 @@ class Lot(Base):
     user_id=Column(Integer, ForeignKey('users.id'))
     sent_tg=Column(Boolean, default=False)
     warned=Column(Boolean, default=False)
+    lot_extension=Column(Integer, default=0)
 
     user=relationship('User',back_populates='lots')
     bids=relationship('Bid',back_populates='lot')

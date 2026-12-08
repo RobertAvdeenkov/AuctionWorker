@@ -215,7 +215,7 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
     if key_data: raise HTTPException(409,'Повторный запрос')
     await r.setex(f'keys:{key}', 3600, str(key))
     result=(await db.execute(text(f'''
-    select lots.id, lots.current_price, MAX(bids.by), MAX(bids.price), lots.ends_at, lots.title, bids.lot_id
+    select lots.id, lots.current_price, MAX(bids.by), MAX(bids.price), lots.ends_at, lots.title, bids.lot_id, lots.lot_extension
     from lots
     full outer JOIN bids ON lots.id=bids.lot_id
     where lots.id={id}
@@ -235,7 +235,10 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
     db.add(target)
     await manager.broadcast({'price':int(data['amount']), 'by':user.name, 'lot_id':int(id), 'user_id':user.id, 'type':'bid'})
     await db.execute(text(f'UPDATE lots set current_price={new_price} where id={id}'))
-    if date-datetime.now()<timedelta(minutes=1): await db.execute(text(f'UPDATE lots SET ends_at = datetime(\'now\', \'+1 minute\') WHERE id = {id}'))
+    if date-datetime.now()<timedelta(minutes=1) and result[7]<5: await db.execute(text(f'UPDATE lots SET ends_at = datetime(\'now\', \'+1 minute\') WHERE id = {id}'))
+    elif date-datetime.now()<timedelta(minutes=5) and result[7]>=5:
+        await db.execute(text(f'UPDATE lots SET ends_at = datetime(\'now\', \'+5 minute\') WHERE id = {id}'))
+        await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'id':result[0], 'type':'overtime'}).encode())) #type:ignore
     await db.commit()
     if result[2]!=user.name and result[2]: await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':result[2], 'title':result[5], 'id':result[0], 'sent':False, 'type':'bid'}).encode())) #type:ignore
     await delete_keys('lots*')

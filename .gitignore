@@ -13,3 +13,4 @@ alembic/
 # OS
 auction.db
 test_auction.db
+auction.db-journal

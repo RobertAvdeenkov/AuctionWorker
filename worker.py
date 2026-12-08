@@ -60,6 +60,19 @@ async def main():
                             builder.button(text='Это я!', callback_data='its_me')
                             builder.adjust(2)
                             await bot.send_message(chat_id=int(user.tg_id), text=f'Кто-то вошел в ваш аккаунт! Это были вы?\nIP: {body['ip']}\nSession_id: {body['session_id']}', reply_markup=builder.as_markup())
+                    elif body['type']=='overtime':
+                        result=(await db.execute(text('''
+                        select lots.id, lots.title, bids.lot_id, users.id, users.tg_id, users.distribution
+                        from lots
+                        inner join bids on bids.lot_id=lots.id
+                        inner join users on users.id=bids.user_id
+                        where lots.id=:lid
+                        '''), {'lid':int(body['id'])})).all()
+                        data={'title':body['title'], 'data':[], 'type':'overtime'}
+                        for i in result:
+                            if i[5]:
+                                data['data'].append(i[4])
+                        await channel.default_exchange.publish(routing_key='retry_queue', message=pika.Message(json.dumps(data).encode())) # type:ignore
 
     await queue.consume(callback) #type:ignore
 

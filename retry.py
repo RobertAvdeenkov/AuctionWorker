@@ -55,6 +55,10 @@ async def main():
                     async with SessionLocal() as db: #type:ignore
                         await db.execute(update(Lot).where(Lot.id.in_(ids)).values(warned=True))
                         await db.commit()
+            elif body['type']=='overtime':
+                data=body['data']
+                for i in data:
+                    await bot.send_message(chat_id=int(i), text=f'Внимание!\nЛот {body['title']} вот-вот закончится!\nОн был продлен на 5 минут')
     await queue.consume(callback) #type:ignore
 
     try:
