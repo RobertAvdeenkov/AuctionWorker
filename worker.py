@@ -29,7 +29,7 @@ def spawn(coro):
 
 async def main():
     queue=await channel.declare_queue('main_queue') #type:ignore
-    await channel.declare_queue('retry_queue', arguments={'x-message-ttl': 30000, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sites'}) #type:ignore
+    await channel.declare_queue('retry_queue', arguments={'x-message-ttl': 30000, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sites', 'x-queue-type':'quorum'}) #type:ignore
     await channel.declare_queue('dlx_queue') #type:ignore
 
     async def callback(message:pika.IncomingMessage):

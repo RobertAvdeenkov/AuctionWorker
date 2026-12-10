@@ -27,7 +27,7 @@ def spawn(coro):
     return t
 
 async def main():
-    queue=await channel.declare_queue('retry_queue', arguments={'x-message-ttl': 30000, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sites'}) #type:ignore
+    queue=await channel.declare_queue('retry_queue', arguments={'x-message-ttl': 30000, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sites', 'x-queue-type':'quorum'}) #type:ignore
     main_queue=await channel.declare_queue('main_queue') #type:ignore
     dlx_queue=await channel.declare_queue('dlx_queue') #type:ignore
 
