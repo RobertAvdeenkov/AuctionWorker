@@ -9,6 +9,7 @@ from aiogram import Bot
 from database import SessionLocal
 from sqlalchemy import update
 from models import Lot
+from aio_pika.exceptions import DeliveryError
 
 app=FastAPI()
 
@@ -27,7 +28,7 @@ def spawn(coro):
     return t
 
 async def main():
-    queue=await channel.declare_queue('retry_queue', arguments={'x-message-ttl': 30000, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sites', 'x-queue-type':'quorum'}) #type:ignore
+    queue=await channel.declare_queue('retry_queue', arguments={'x-message-ttl': 30000, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sites', 'x-queue-type':'quorum'}, durable=True) #type:ignore
     main_queue=await channel.declare_queue('main_queue') #type:ignore
     dlx_queue=await channel.declare_queue('dlx_queue') #type:ignore
 
@@ -39,12 +40,18 @@ async def main():
                 if count: count=int(count)+1
                 else: count=1
                 if count>3:
-                    await channel.default_exchange.publish(message=pika.Message(json.dumps({'id':body['id']}).encode()), routing_key='dlx_queue') #type:ignore
+                    message_rabbitmq=pika.Message(json.dumps({'id':body['id']}).encode())
+                    try:
+                        await channel.default_exchange.publish(message=message_rabbitmq, routing_key='dlx_queue') #type:ignore
+                    except DeliveryError as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
                 try:
                     await bot.send_message(chat_id=int(body['tg']), text=f'Вашу ставку в {body['title']} перебили!')
                 except:
                     await r.set((f'{body['id']}:tg:message'), count)
-                    await channel.default_exchange.publish(routing_key='retry', message=pika.Message(json.dumps({'tg':body['tg'], 'id':body['id'], 'title':body['title'], 'type':'retry'}).encode())) #type:ignore
+                    message_rabbitmq=pika.Message(json.dumps({'tg':body['tg'], 'id':body['id'], 'title':body['title'], 'type':'retry'}).encode())
+                    try:
+                        await channel.default_exchange.publish(routing_key='retry', message=message_rabbitmq) #type:ignore 
+                    except DeliveryError as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
             elif body['type']=='alert':
                 data=json.loads(body['tasks'])
                 ids=[]
@@ -70,7 +77,8 @@ async def main():
 async def startup():
     global channel,connection
     connection=await pika.connect_robust(os.getenv('RABBITMQ_URL',None))
-    channel=await connection.channel()
+    channel=await connection.channel(publisher_confirms=True)
+    await channel.set_qos(prefetch_count=1)
     spawn(main())
     logger.info('Retry worker Started')
 

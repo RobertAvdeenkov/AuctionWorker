@@ -4,6 +4,7 @@ from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket,Request, He
 from database import get_db
 import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select,text,desc
 from models import User,Lot, Bid,Message
 from logger import logger
@@ -12,6 +13,7 @@ from datetime import timedelta,datetime
 import redis.asyncio as redis
 import os
 import aio_pika as pika
+from aio_pika.exceptions import DeliveryError
 import json
 from connetions import ConnectionManager
 from prometheus_client import Counter,Gauge
@@ -58,7 +60,8 @@ async def listen_for_auth():
 async def startup():
     global connection,channel
     connection=await pika.connect_robust(os.getenv('RABBITMQ_URL',None))
-    channel=await connection.channel()
+    channel=await connection.channel(publisher_confirms=True)
+    await channel.set_qos(prefetch_count=1)
     spawn(listen_for_auth())
 
 @router.get('/')
@@ -105,10 +108,14 @@ async def reg(db:AsyncSession=Depends(get_db), name=Form(), password=Form()):
     result=(await db.execute(select(User).filter(User.name==name))).first()
     if result: raise HTTPException(409,'Такой пользователь уже есть!')
     target=User(name=name, password=bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode())
-    db.add(target)
-    await db.commit()
-    logger.info(f'New user: {name}')
-    return RedirectResponse('/',status_code=303)
+    try:
+        db.add(target)
+        await db.commit()
+        logger.info(f'New user: {name}')
+        return RedirectResponse('/',status_code=303)
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409,'Такой пользователь уже есть!')
 
 @router.post('/login')
 async def log(request:Request,db:AsyncSession=Depends(get_db), name=Form(), password=Form()):
@@ -119,7 +126,10 @@ async def log(request:Request,db:AsyncSession=Depends(get_db), name=Form(), pass
         raise HTTPException(401,'Неправильный логин или пароль!')
     response=RedirectResponse('/mainpage',status_code=303)
     session_id=secrets.token_hex(16)
-    await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':user.name,'type':'alert', 'ip':str(request.scope['client'][0]), 'session_id':session_id}).encode())) #type:ignore
+    message_rabbitmq=pika.Message(json.dumps({'user':user.name,'type':'alert', 'ip':str(request.scope['client'][0]), 'session_id':session_id}).encode())
+    try:
+        await channel.default_exchange.publish(routing_key='main_queue', message=message_rabbitmq) #type:ignore
+    except DeliveryError as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
     if not(user.fa2):
         response=RedirectResponse('/mainpage',status_code=303)
         refresh=create_token(name, timedelta(days=30), u=user.token_version)
@@ -238,9 +248,14 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
     if date-datetime.now()<timedelta(minutes=1) and result[7]<5: await db.execute(text(f'UPDATE lots SET ends_at = datetime(\'now\', \'+1 minute\') WHERE id = {id}'))
     elif date-datetime.now()<timedelta(minutes=5) and result[7]>=5:
         await db.execute(text(f'UPDATE lots SET ends_at = datetime(\'now\', \'+5 minute\'), lot_extension={int(result[7])+1} WHERE id = {id}'))
-        await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'id':result[0], 'type':'overtime'}).encode())) #type:ignore
+        message_rabbitmq=pika.Message(json.dumps({'id':result[0], 'type':'overtime'}).encode())
+        try: await channel.default_exchange.publish(routing_key='main_queue', message=message_rabbitmq) #type:ignore
+        except DeliveryError as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
     await db.commit()
-    if result[2]!=user.name and result[2]: await channel.default_exchange.publish(routing_key='main_queue', message=pika.Message(json.dumps({'user':result[2], 'title':result[5], 'id':result[0], 'sent':False, 'type':'bid'}).encode())) #type:ignore
+    if result[2]!=user.name and result[2]: 
+        message_rabbitmq=pika.Message(json.dumps({'user':result[2], 'title':result[5], 'id':result[0], 'sent':False, 'type':'bid'}).encode())
+        try: await channel.default_exchange.publish(routing_key='main_queue', message=message_rabbitmq) #type:ignore 
+        except DeliveryError as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
     await delete_keys('lots*')
 
 @router.get('/messages')

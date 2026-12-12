@@ -6,7 +6,7 @@ class Base(DeclarativeBase):pass
 class User(Base):
     __tablename__='users'
     id=Column(Integer,primary_key=True)
-    name=Column(String)
+    name=Column(String, unique=True)
     password=Column(String)
     refresh_token=Column(String, default='')
     tg_id=Column(String, nullable=True)

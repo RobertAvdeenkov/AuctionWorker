@@ -19,8 +19,7 @@ services:
         condition: service_started
       rabbitmq:
         condition: service_healthy
-    networks:
-      - default
+    
   
   rabbitmq:
     image: rabbitmq:3.13
@@ -32,15 +31,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
-    networks:
-      - default
+    
 
   redis:
     image: redis:7-alpine
     ports:
       - '6379:6379'
-    networks:
-      - default
+    
   
   db:
     image: postgres:15
@@ -50,8 +47,7 @@ services:
       POSTGRES_USER: arv
       POSTGRES_PASSWORD: 123
       POSTGRES_DB: db
-    networks:
-      - default
+    
 
   prometheus:
     image: prom/prometheus:latest
@@ -84,8 +80,7 @@ services:
       SECRET: 123
       ALGORITHM: HS256
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
-    networks:
-      - default
+    
 
   worker2:
     build: .
@@ -98,8 +93,7 @@ services:
       SECRET: 123
       ALGORITHM: HS256
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
-    networks:
-      - default
+    
 
   worker3:
     build: .
@@ -112,9 +106,7 @@ services:
       SECRET: 123
       ALGORITHM: HS256
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
-    networks:
-      - default
-
+    
 networks:
   default:
     driver: bridge

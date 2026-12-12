@@ -22,7 +22,7 @@ def spawn(coro):
 
 async def main():
     queue=await channel.declare_queue('dlx_queue') #type:ignore
-    await channel.declare_queue('retry_queue', arguments={'x-message-ttl': 30000, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sites', 'x-queue-type':'quorum'})  #type:ignore
+    await channel.declare_queue('retry_queue', arguments={'x-message-ttl': 30000, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sites', 'x-queue-type':'quorum'}, durable=True)  #type:ignore
 
     async def callback(message:pika.IncomingMessage):
         async with message.process():
@@ -44,7 +44,8 @@ async def main():
 async def startup():
     global channel,connection
     connection=await pika.connect_robust(os.getenv('RABBITMQ_URL',None))
-    channel=await connection.channel()
+    channel=await connection.channel(publisher_confirms=True)
+    await channel.set_qos(prefetch_count=1)
     spawn(main())
     logger.info('DLX worker Started')
 
