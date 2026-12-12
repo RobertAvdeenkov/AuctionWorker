@@ -10,7 +10,7 @@ from models import Message,User,Lot
 from aiogram import Bot
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from datetime import datetime
-from aio_pika.exceptions import DeliveryError
+from aio_pika.exceptions import DeliveryError,PublishError
 
 app=FastAPI()
 TOKEN=os.getenv('TOKEN')
@@ -56,7 +56,7 @@ async def main():
                             message_rabbitmq=pika.Message(json.dumps({'title':body['title'], 'user':body['user'], 'sent':True, 'id':target.id, 'tg':user.tg_id, 'type':'retry'}).encode())
                             try:
                                 await channel.default_exchange.publish(message=message_rabbitmq, routing_key='retry') #type:ignore
-                            except DeliveryError as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
+                            except (DeliveryError, PublishError) as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
                     elif body['type']=='alert':
                         if user.distribution and TOKEN and user.tg_id:
                             builder=InlineKeyboardBuilder()
@@ -79,7 +79,7 @@ async def main():
                         message_rabbitmq=pika.Message(json.dumps(data).encode())
                         try:
                             await channel.default_exchange.publish(routing_key='retry_queue', message=message_rabbitmq) #type:ignore
-                        except DeliveryError as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
+                        except (DeliveryError, PublishError) as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
 
     await queue.consume(callback) #type:ignore
 
@@ -125,7 +125,7 @@ async def send_5min_tg():
             message_rabbitmq=pika.Message(json.dumps({'type':'alert', 'tasks':json.dumps(data)}).encode())
             try:
                 await channel.default_exchange.publish(routing_key='retry_queue', message=message_rabbitmq, mandatory=True) #type:ignore
-            except DeliveryError as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
+            except (DeliveryError, PublishError) as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
         await asyncio.sleep(60)
 
 @app.on_event('startup')
