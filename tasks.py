@@ -1,6 +1,7 @@
 from fastapi.routing import APIRouter
 from fastapi.responses import JSONResponse, FileResponse,RedirectResponse
 from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket,Request, Header,Query
+from fastapi.security import HTTPAuthorizationCredentials
 from database import get_db
 import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,11 +9,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select,text,desc
 from models import User,Lot, Bid,Message
 from logger import logger
-from auth import create_token,get_by_token,token_check
+from auth import create_token,get_by_token,token_check, security
 from datetime import timedelta,datetime
 import redis.asyncio as redis
 import os
 import aio_pika as pika
+from typing import Optional
 from aio_pika.exceptions import DeliveryError,PublishError
 import json
 from connetions import ConnectionManager
@@ -84,6 +86,13 @@ async def mail():
 async def fa2():
     return FileResponse('templates/2fa.html')
 
+@router.get('/api/me')
+async def api_me(token:Optional[HTTPAuthorizationCredentials]=Depends(security)):
+    if token:
+        return {'token':token.credentials}
+    else:
+        return {'token':'None'}
+
 @router.websocket('/ws/lots')
 async def web_lost(websocket:WebSocket, access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     await get_by_token(access_token,db)
@@ -142,6 +151,20 @@ async def log(request:Request,db:AsyncSession=Depends(get_db), name=Form(), pass
         await r.setex(f'2fa:{session_id}', 300, user.id)
         response=RedirectResponse(f'/2fa?session_id={session_id}', status_code=303)
         return response
+
+@router.post('/api/login')
+async def log_api(name=Form(), password=Form(), db:AsyncSession=Depends(get_db)):
+    result=(await db.execute(select(User).filter(User.name==name))).first()
+    if not(result):
+        raise HTTPException(401,'Неправильный логин или пароль!')
+    user=result[0]
+    if not(bcrypt.checkpw(password.encode(), user.password.encode())):
+        raise HTTPException(401,'Неправильный логин или пароль!')
+    refresh=create_token(user.name,timedelta=timedelta(days=30), u=user.token_version)
+    access_token=create_token(user.name,timedelta=timedelta(minutes=30), u=user.token_version)
+    user.refresh_token=refresh
+    await db.commit()
+    return {'refresh_token':refresh,'access_token':access_token, 'type':'bearer'}
     
 @router.post('/refresh')
 async def refresh(refresh_token=Cookie(), db:AsyncSession=Depends(get_db)):

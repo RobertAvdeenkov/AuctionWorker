@@ -148,3 +148,22 @@ async def test_wrong_confirm():
 async def test_logout():
     response=await fetch('/logout','get')
     assert response==303
+
+async def test_api_me():
+    token=create_token('ed', timedelta=timedelta(minutes=30), u=1)
+    response=await fetch('/api/me','get', headers={'Authorization':f'Bearer {token}'}, json=True)
+    assert response[1]!='None' #type:ignore
+
+async def test_api_me_wrong():
+    response=await fetch('/api/me','get', json=True)
+    assert response[1]['detail']=='Not authenticated' #type:ignore
+
+async def test_api_login():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    response=await fetch('/api/login','post',data={'name':'test','password':'123'}, json=True)
+    assert response[1]['access_token'] #type:ignore
+
+async def test_api_login_wrong():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    response=await fetch('/api/login','post',data={'name':'test','password':'1234'}, )
+    assert response==401

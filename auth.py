@@ -1,4 +1,5 @@
 from jose import jwt,JWTError,ExpiredSignatureError
+from fastapi.security import HTTPBearer
 from database import SessionLocal
 import os
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from models import User
 
 SECRET=os.getenv('SECRET')
 ALGORITHM=os.getenv('ALGORITHM')
+security=HTTPBearer()
 
 def create_token(user:str,timedelta, u):
     payload={
