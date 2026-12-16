@@ -169,7 +169,7 @@ async def log_api(name=Form(), password=Form(), db:AsyncSession=Depends(get_db))
 @router.post('/refresh')
 async def refresh(refresh_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(refresh_token,db)
-    await token_check(refresh_token, db)
+    await token_check(refresh_token, user.token_version)
     if not(user.refresh_token==refresh_token): return JSONResponse({'message':'Неправильный токен'},status_code=401)
     response=JSONResponse({'status':'ok'})
     response.set_cookie('access_token',create_token(user.name, timedelta(hours=1), u=user.token_version),path='/')

@@ -149,6 +149,18 @@ async def test_logout():
     response=await fetch('/logout','get')
     assert response==303
 
+async def test_refresh():
+    token=create_token('test',timedelta=timedelta(milliseconds=0), u=1)
+    refresh=create_token('test',timedelta=timedelta(days=30), u=1)
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    response=await fetch('/api/login','post',data={'name':'test','password':'123'}, json=True)
+    response1=await fetch('/refresh', 'post', cookies={'refresh_token':response[1]['refresh_token']}) #type:ignore
+    assert response1==200
+
+async def test_refresh_wrong():
+    response1=await fetch('/refresh', 'post', cookies={'refresh_token':'wrong'})
+    assert response1==401
+
 async def test_api_me():
     token=create_token('ed', timedelta=timedelta(minutes=30), u=1)
     response=await fetch('/api/me','get', headers={'Authorization':f'Bearer {token}'}, json=True)
