@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.asyncio import AsyncSession,create_async_engine
 from fastapi.testclient import TestClient
 import httpx
-from sqlalchemy import delete,create_engine
+from sqlalchemy import delete,create_engine,select
 from models import User,Base, Lot, Bid
 from auth import create_token
 from datetime import timedelta
@@ -177,5 +177,14 @@ async def test_api_login():
 
 async def test_api_login_wrong():
     await fetch('/reg','post',data={'name':'test','password':'123'})
-    response=await fetch('/api/login','post',data={'name':'test','password':'1234'}, )
+    response=await fetch('/api/login','post',data={'name':'test','password':'1234'})
     assert response==401
+
+async def test_api_login_forbidden():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    async with TestSession() as db: #type:ignore
+        user=(await db.execute(select(User).filter(User.name=='test'))).first()[0] #type:ignore
+        user.fa2=True
+        await db.commit()
+    response=await fetch('/api/login','post',data={'name':'test','password':'123'})
+    assert response==403

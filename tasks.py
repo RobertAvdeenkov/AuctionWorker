@@ -159,7 +159,7 @@ async def log_api(name=Form(), password=Form(), db:AsyncSession=Depends(get_db))
         raise HTTPException(401,'Неправильный логин или пароль!')
     user=result[0]
     if user.fa2:
-        return {'message':'We recommend you to login with /login endpoint. Account has a 2FA'}
+        return JSONResponse({'message':'We recommend you to login with /login endpoint. Account has a 2FA'}, status_code=403)
     if not(bcrypt.checkpw(password.encode(), user.password.encode())):
         raise HTTPException(401,'Неправильный логин или пароль!')
     refresh=create_token(user.name,timedelta=timedelta(days=30), u=user.token_version)
