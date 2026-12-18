@@ -161,6 +161,16 @@ async def test_refresh_wrong():
     response1=await fetch('/refresh', 'post', cookies={'refresh_token':'wrong'})
     assert response1==401
 
+async def test_refresh_expired_token():
+    token=create_token('test',timedelta=timedelta(seconds=-100), u=1)
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    async with TestSession() as db: #type:ignore
+        user=(await db.execute(select(User).filter(User.name=='test'))).first()[0]
+        user.refresh_token=token
+        await db.commit()
+    response=await fetch('/refresh','post', cookies={'refresh_token':token}, json=True)
+    assert response[1]['detail']=='Токен протух!' #type:ignore
+
 async def test_api_me():
     token=create_token('ed', timedelta=timedelta(minutes=30), u=1)
     response=await fetch('/api/me','get', headers={'Authorization':f'Bearer {token}'}, json=True)
