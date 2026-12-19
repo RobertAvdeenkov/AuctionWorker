@@ -33,6 +33,7 @@ async def delete_keys(name:str):
     cursor=0
     while True:
         cursor, keys= await r.scan(cursor=cursor, match=name, count=100)
+        print(keys)
         if keys:
             await r.delete(*keys)
         if cursor==0:
@@ -84,6 +85,7 @@ async def mail():
 
 @router.get('/2fa')
 async def fa2():
+    logger.info('New 2fa confirm need')
     return FileResponse('templates/2fa.html')
 
 @router.get('/api/me')
@@ -171,10 +173,14 @@ async def log_api(name=Form(), password=Form(), db:AsyncSession=Depends(get_db))
 @router.post('/refresh')
 async def refresh(refresh_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(refresh_token,db)
+    logger.info(f'Started attempt for user: {user.name}')
     await token_check(refresh_token, user.token_version)
-    if not(user.refresh_token==refresh_token): return JSONResponse({'message':'Неправильный токен'},status_code=401)
+    if not(user.refresh_token==refresh_token): 
+        logger.info(f'Refresh failed for user: {user.name}')
+        return JSONResponse({'message':'Неправильный токен'},status_code=401)
     response=JSONResponse({'status':'ok'})
     response.set_cookie('access_token',create_token(user.name, timedelta(hours=1), u=user.token_version),path='/')
+    logger.info(f'Refresh successful for user: {user.name}')
     return response
 
 @router.get('/confirm')
@@ -188,6 +194,7 @@ async def confirm(session_id=Query(), db:AsyncSession=Depends(get_db)):
     response=RedirectResponse('/mainpage',status_code=303)
     response.set_cookie('access_token', create_token(user.name, timedelta(minutes=60), u=user.token_version),path='/')
     response.set_cookie('refresh_token', refresh, max_age=3600*24*30, path='/')
+    logger.info(f'Successful confirm for user: {user.name}')
     return response
 
 @router.get('/logout')
@@ -207,7 +214,9 @@ async def add_lot(data=Body(), access_token=Cookie(), db:AsyncSession=Depends(ge
     db.add(target)
     await db.commit()
     await delete_keys('lots*')
+    logger.info(f'New lot: {data['title']}')
     LOTS_COUNTER.inc()
+    await manager.broadcast({'type':'bid'})
 
 @router.get('/lots')
 async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
@@ -304,10 +313,13 @@ async def delete_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_
     result=(await db.execute(select(Lot).filter(Lot.id==id))).first()
     if not(result): raise HTTPException(404,'Такого лота нет')
     lot=result[0]
+    title=lot.title
     if lot.user_id!=user.id: raise HTTPException(403,'Вы не владелец лота!')
     await db.delete(lot)
     await db.commit()
     await delete_keys('lots*')
+    await manager.broadcast({'type':'bid'})
+    logger.info(f'Deleted lot: {title}')
 
 @router.get('/winlot')
 async def winlots():
