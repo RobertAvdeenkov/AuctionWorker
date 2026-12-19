@@ -6,7 +6,8 @@ from prometheus_client import Histogram, Counter, make_asgi_app
 import time
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from tasks import router, r
+from tasks.tasks import router,r
+from tasks.filerouter import file_router
 from logger import logger
 
 app=FastAPI()
@@ -23,6 +24,7 @@ app.add_middleware(
 app.mount('/metrics',metric)
 app.mount("/templates", StaticFiles(directory="templates"), name="templates")
 app.include_router(router)
+app.include_router(file_router)
 
 COUNTER=Counter('HTTP_COUNTER', 'http counter', ['method','endpoint','status'])
 REQUEST_LATENCY=Histogram('HTTP_LATENCY','http latency', ['method','endpoint'])

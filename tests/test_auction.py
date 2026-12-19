@@ -9,7 +9,7 @@ from sqlalchemy import delete,create_engine,select
 from models import User,Base, Lot, Bid
 from auth import create_token
 from datetime import timedelta
-from tasks import r
+from tasks.tasks import r
 import secrets
 
 client=TestClient(app)

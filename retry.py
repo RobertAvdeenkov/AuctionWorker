@@ -4,7 +4,7 @@ import os
 from logger import logger
 import asyncio
 import json
-from tasks import r
+from tasks.tasks import r
 from aiogram import Bot
 from database import SessionLocal
 from sqlalchemy import update

@@ -11,7 +11,7 @@ import asyncio
 import os
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from logger import logger
-from tasks import manager,r
+from tasks.tasks import manager,r
 import bcrypt
 import json
 

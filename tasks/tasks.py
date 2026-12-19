@@ -1,7 +1,6 @@
 from fastapi.routing import APIRouter
 from fastapi.responses import JSONResponse, FileResponse,RedirectResponse
 from fastapi import Depends,Cookie,Form,HTTPException,Body,WebSocket,Request, Header,Query
-from fastapi.security import HTTPAuthorizationCredentials
 from database import get_db
 import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,12 +8,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select,text,desc
 from models import User,Lot, Bid,Message
 from logger import logger
-from auth import create_token,get_by_token,token_check, security
+from auth import create_token,get_by_token,token_check
 from datetime import timedelta,datetime
 import redis.asyncio as redis
 import os
 import aio_pika as pika
-from typing import Optional
 from aio_pika.exceptions import DeliveryError,PublishError
 import json
 from connetions import ConnectionManager
@@ -33,7 +31,6 @@ async def delete_keys(name:str):
     cursor=0
     while True:
         cursor, keys= await r.scan(cursor=cursor, match=name, count=100)
-        print(keys)
         if keys:
             await r.delete(*keys)
         if cursor==0:
@@ -66,34 +63,6 @@ async def startup():
     channel=await connection.channel(publisher_confirms=True)
     await channel.set_qos(prefetch_count=1)
     spawn(listen_for_auth())
-
-@router.get('/')
-async def login():
-    return FileResponse('templates/login.html')
-
-@router.get('/register')
-async def register():
-    return FileResponse('templates/register.html')
-
-@router.get('/mainpage')
-async def mainpage():
-    return FileResponse('templates/mainpage.html')
-
-@router.get('/mail')
-async def mail():
-    return FileResponse('templates/messages.html')
-
-@router.get('/2fa')
-async def fa2():
-    logger.info('New 2fa confirm need')
-    return FileResponse('templates/2fa.html')
-
-@router.get('/api/me')
-async def api_me(token:Optional[HTTPAuthorizationCredentials]=Depends(security)):
-    if token:
-        return {'token':token.credentials}
-    else:
-        return {'token':'None'}
 
 @router.websocket('/ws/lots')
 async def web_lost(websocket:WebSocket, access_token=Cookie(), db:AsyncSession=Depends(get_db)):
