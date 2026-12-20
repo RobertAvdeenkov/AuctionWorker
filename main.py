@@ -4,6 +4,7 @@ from database import engine
 from models import Base
 from prometheus_client import Histogram, Counter, make_asgi_app
 import time
+import uuid
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from tasks.tasks import router,r
@@ -52,12 +53,14 @@ async def rate_limit(request:Request,call_next):
 @app.middleware('http')
 async def metrics(request:Request, call_next):
     start=time.time()
+    request_id=uuid.uuid4()
     response=await call_next(request)
     final_time=time.time() - start
+    response.headers["X-Request-ID"] = f'{request_id}'
 
     COUNTER.labels(method=request.method, endpoint=request.url.path, status=response.status_code).inc()
     REQUEST_LATENCY.labels(method=request.method, endpoint=request.url.path).observe(final_time)
-
+    logger.info(f'request_id: {request_id} endpoint: {request.url.path}')
     return response
 
 @app.get('/health')
