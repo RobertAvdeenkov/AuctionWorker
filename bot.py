@@ -152,7 +152,7 @@ async def auth_setting(call: types.CallbackQuery, state:FSMContext):
 async def not_me_security(call: types.CallbackQuery, state:FSMContext):
     data=await state.get_data()
     name=data.get('user')
-    if name:
+    if name and call.message:
         async with SessionLocal() as db: #type:ignore
             result=(await db.execute(select(User).filter(User.name==name))).first()
             if not(result):
@@ -164,7 +164,7 @@ async def not_me_security(call: types.CallbackQuery, state:FSMContext):
             user=result[0]
             user.token_version+=1
             await db.commit()
-
+            await bot.delete_message(chat_id=call.message.chat.id, message_id=call.message.message_id)
             await call.message.answer('Успешно! Для предотвращения подобных ситуаций, введите новый пароль') #type:ignore
             await state.set_state(Form.wait_for_new_password)
 
@@ -206,6 +206,7 @@ async def its_me_security(call:types.CallbackQuery, state:FSMContext):
         await call.message.answer('Отлично! Рекомендуем не отключать рассылку')
         await r.setex(f'2fa_confirmed:{session_id}', 300, user.id)
         await r.publish('auth_ws', json.dumps({'id':session_id, 'type':'access'}))
+        await bot.delete_message(chat_id=call.message.chat.id, message_id=call.message.message_id)
     return
 
 @dp.message(Command('logout'))
