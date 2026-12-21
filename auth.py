@@ -6,6 +6,7 @@ from sqlalchemy import select
 from fastapi import HTTPException
 from datetime import datetime
 from models import User
+from logger import logger
 
 SECRET=os.getenv('SECRET')
 ALGORITHM=os.getenv('ALGORITHM')
@@ -19,7 +20,8 @@ def create_token(user:str,timedelta, u):
     }
     return jwt.encode(payload,SECRET,ALGORITHM) #type:ignore
 
-async def get_by_token(token:str, dbs):
+async def get_by_token(token:str, dbs, request_id=None):
+    if request_id:logger.info(f'get_by_token request_id: {request_id}')
     try:
         data=jwt.decode(token,SECRET,algorithms=[ALGORITHM]) #type:ignore
         result=(await dbs.execute(select(User).filter(User.name==data['sub']))).first()

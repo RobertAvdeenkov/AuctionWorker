@@ -140,16 +140,15 @@ async def log_api(name=Form(), password=Form(), db:AsyncSession=Depends(get_db))
     return {'refresh_token':refresh,'access_token':access_token, 'type':'bearer'}
     
 @router.post('/refresh')
-async def refresh(refresh_token=Cookie(), db:AsyncSession=Depends(get_db)):
-    user=await get_by_token(refresh_token,db)
-    logger.info(f'Started attempt for user: {user.name}')
+async def refresh(request:Request,refresh_token=Cookie(), db:AsyncSession=Depends(get_db), request_id:str=Header(None, alias='x-request-id')):
+    user=await get_by_token(refresh_token,db, request_id)
     await token_check(refresh_token, user.token_version)
     if not(user.refresh_token==refresh_token): 
-        logger.info(f'Refresh failed for user: {user.name}')
+        logger.info(f'Refresh failed for user: {user.name}')        
         return JSONResponse({'message':'Неправильный токен'},status_code=401)
     response=JSONResponse({'status':'ok'})
     response.set_cookie('access_token',create_token(user.name, timedelta(hours=1), u=user.token_version),path='/')
-    logger.info(f'Refresh successful for user: {user.name}')
+    logger.info(f'Refresh successful for user: {user.name}')    
     return response
 
 @router.get('/confirm')

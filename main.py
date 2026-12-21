@@ -54,6 +54,7 @@ async def rate_limit(request:Request,call_next):
 async def metrics(request:Request, call_next):
     start=time.time()
     request_id=uuid.uuid4()
+    request.headers._list.append((b'x-request-id',str(request_id).encode()))
     response=await call_next(request)
     final_time=time.time() - start
     response.headers["X-Request-ID"] = f'{request_id}'
