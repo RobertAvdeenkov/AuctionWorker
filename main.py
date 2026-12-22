@@ -54,14 +54,15 @@ async def rate_limit(request:Request,call_next):
 async def metrics(request:Request, call_next):
     start=time.time()
     request_id=uuid.uuid4()
-    request.headers._list.append((b'x-request-id',str(request_id).encode()))
+    users_request_id=request.headers.get('x-request-id')
+    if not(users_request_id): request.headers._list.append((b'x-request-id',str(request_id).encode()))
     response=await call_next(request)
     final_time=time.time() - start
-    response.headers["X-Request-ID"] = f'{request_id}'
+    response.headers["X-Request-ID"] = f'{users_request_id if users_request_id else request_id}'
 
     COUNTER.labels(method=request.method, endpoint=request.url.path, status=response.status_code).inc()
     REQUEST_LATENCY.labels(method=request.method, endpoint=request.url.path).observe(final_time)
-    logger.info(f'request_id: {request_id} endpoint: {request.url.path}')
+    logger.info(f'request_id: {users_request_id if users_request_id else request_id} endpoint: {request.url.path}')
     return response
 
 @app.get('/health')

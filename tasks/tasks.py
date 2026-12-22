@@ -145,7 +145,7 @@ async def refresh(request:Request,refresh_token=Cookie(), db:AsyncSession=Depend
     await token_check(refresh_token, user.token_version)
     if not(user.refresh_token==refresh_token): 
         logger.info(f'Refresh failed for user: {user.name}')        
-        return JSONResponse({'message':'Неправильный токен'},status_code=401)
+        return JSONResponse({'message':'Неправильный токен'},status_code=401, headers={'x-request-id':request_id})
     response=JSONResponse({'status':'ok'})
     response.set_cookie('access_token',create_token(user.name, timedelta(hours=1), u=user.token_version),path='/')
     logger.info(f'Refresh successful for user: {user.name}')    

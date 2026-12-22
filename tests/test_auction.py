@@ -19,13 +19,13 @@ async def fetch(endpoint, method, cookies=None, data=None, json=False, jsondata=
     async with httpx.AsyncClient(transport=transport, base_url='http://127.0.0.1') as client:
         if method=='get':
             response=await client.get(endpoint, cookies=cookies if cookies else {}, headers=headers if headers else {})
-            return response.status_code if not(json) else (response.status_code, response.json())
+            return response.status_code if not(json) else (response.status_code, response.json(), response.headers)
         elif method=='post':
             response=await client.post(endpoint, cookies=cookies if cookies else {}, data=data if data else {}, json=jsondata if jsondata else {}, headers=headers if headers else {})
-            return response.status_code if not(json) else (response.status_code, response.json())
+            return response.status_code if not(json) else (response.status_code, response.json(), response.headers)
         elif method=='delete':
             response=await client.delete(endpoint, cookies=cookies if cookies else {}, headers=headers if headers else {})
-            return response.status_code if not(json) else (response.status_code, response.json())
+            return response.status_code if not(json) else (response.status_code, response.json(), response.headers)
 
 engine=create_async_engine('sqlite+aiosqlite:///test_auction.db')
 sync_engine=create_engine('sqlite:///test_auction.db')
@@ -154,8 +154,16 @@ async def test_refresh():
     refresh=create_token('test',timedelta=timedelta(days=30), u=1)
     await fetch('/reg','post',data={'name':'test','password':'123'})
     response=await fetch('/api/login','post',data={'name':'test','password':'123'}, json=True)
-    response1=await fetch('/refresh', 'post', cookies={'refresh_token':response[1]['refresh_token']}) #type:ignore
-    assert response1==200
+    response1=await fetch('/refresh', 'post', cookies={'refresh_token':response[1]['refresh_token']}, json=True) #type:ignore
+    assert response1[0]==200 #type:ignore
+    assert response1[2]['x-request-id']!='test123' #type:ignore
+
+async def test_refresh_custom_header():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    response=await fetch('/api/login','post',data={'name':'test','password':'123'}, json=True)
+    response1=await fetch('/refresh', 'post', cookies={'refresh_token':response[1]['refresh_token']}, json=True, headers={'x-request-id':'test123'}) #type:ignore
+    assert response1[0]==200 #type:ignore
+    assert response1[2]['x-request-id']=='test123' #type:ignore
 
 async def test_refresh_wrong():
     response1=await fetch('/refresh', 'post', cookies={'refresh_token':'wrong'})
