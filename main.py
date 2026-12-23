@@ -62,7 +62,7 @@ async def metrics(request:Request, call_next):
 
     COUNTER.labels(method=request.method, endpoint=request.url.path, status=response.status_code).inc()
     REQUEST_LATENCY.labels(method=request.method, endpoint=request.url.path).observe(final_time)
-    logger.info(f'request_id: {users_request_id if users_request_id else request_id} endpoint: {request.url.path}')
+    logger.info(f'status: {response.status_code} request_id: {users_request_id if users_request_id else request_id} endpoint: {request.url.path} method: {request.method}')
     return response
 
 @app.get('/health')
