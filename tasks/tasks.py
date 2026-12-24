@@ -137,7 +137,7 @@ async def log_api(name=Form(), password=Form(), db:AsyncSession=Depends(get_db))
     access_token=create_token(user.name,timedelta=timedelta(minutes=30), u=user.token_version)
     user.refresh_token=refresh
     await db.commit()
-    return {'refresh_token':refresh,'access_token':access_token, 'type':'bearer', 'username':user.name}
+    return JSONResponse({'refresh_token':refresh,'access_token':access_token, 'type':'bearer', 'username':user.name}, headers={'username':user.name})
     
 @router.post('/refresh')
 async def refresh(request:Request,refresh_token=Cookie(), db:AsyncSession=Depends(get_db), request_id:str=Header(None, alias='x-request-id')):
@@ -192,7 +192,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
     await token_check(access_token, user.token_version)
     data=await r.get(f'lots:{user.name}')
-    if data: return {'lots':json.loads(data)}
+    if data: return JSONResponse({'lots':json.loads(data)}, headers={'username':user.name})
     lots=(await db.execute(text(f'''
     SELECT 
         lots.id AS li,
@@ -260,14 +260,14 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
         try: await channel.default_exchange.publish(routing_key='main_queue', message=message_rabbitmq) #type:ignore 
         except (DeliveryError, PublishError) as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
     await delete_keys('lots*')
-    return {'username':user.name}
+    return JSONResponse({'username':user.name}, headers={'username':user.name})
 
 @router.get('/messages')
 async def messages(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
     await token_check(access_token, user.token_version)
     data=await r.get(f'{user.name}:messages')
-    if data: return {'messages':json.loads(data)}
+    if data: return JSONResponse({'messages':json.loads(data)}, headers={'username':user.name})
     result=(await db.execute(select(Message).filter(Message.user_id==user.id).order_by(desc(Message.created_at)))).all()
     all_messages=[]
     for i in result:
@@ -290,7 +290,7 @@ async def delete_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_
     await delete_keys('lots*')
     await manager.broadcast({'type':'bid'})
     logger.info(f'Deleted lot: {title}')
-    return {'username':user.name}
+    return JSONResponse({'username':user.name}, headers={'username':user.name})
 
 @router.get('/winlot')
 async def winlots():
@@ -301,7 +301,7 @@ async def load_winlots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
     await token_check(access_token, user.token_version)
     data=await r.get(f'{user.name}:win')
-    if data: return {'lots':json.loads(data)}
+    if data: return JSONResponse({'lots':json.loads(data)}, headers={'username':user.name})
     result=(await db.execute(text(f'''
     select lots.id, lots.title, lots.contact, bids.by, MAX(bids.price), MAX(lots.contact)
     from lots
