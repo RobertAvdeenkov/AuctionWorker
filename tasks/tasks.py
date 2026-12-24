@@ -92,7 +92,7 @@ async def reg(db:AsyncSession=Depends(get_db), name=Form(), password=Form()):
         db.add(target)
         await db.commit()
         logger.info(f'New user: {name}')
-        return RedirectResponse('/',status_code=303)
+        return RedirectResponse('/',status_code=303, headers={'username':name})
     except IntegrityError:
         await db.rollback()
         raise HTTPException(409,'Такой пользователь уже есть!')
@@ -111,7 +111,7 @@ async def log(request:Request,db:AsyncSession=Depends(get_db), name=Form(), pass
         await channel.default_exchange.publish(routing_key='main_queue', message=message_rabbitmq) #type:ignore
     except (DeliveryError, PublishError) as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
     if not(user.fa2):
-        response=RedirectResponse('/mainpage',status_code=303)
+        response=RedirectResponse('/mainpage',status_code=303, headers={'username':user.name})
         refresh=create_token(name, timedelta(days=30), u=user.token_version)
         response.set_cookie('access_token', create_token(name, timedelta(minutes=60), u=user.token_version),path='/')
         response.set_cookie('refresh_token', refresh, max_age=3600*24*30, path='/')
@@ -120,7 +120,7 @@ async def log(request:Request,db:AsyncSession=Depends(get_db), name=Form(), pass
         return response
     else:
         await r.setex(f'2fa:{session_id}', 300, user.id)
-        response=RedirectResponse(f'/2fa?session_id={session_id}', status_code=303)
+        response=RedirectResponse(f'/2fa?session_id={session_id}', status_code=303,headers={'username':user.name})
         return response
 
 @router.post('/api/login')
@@ -137,7 +137,7 @@ async def log_api(name=Form(), password=Form(), db:AsyncSession=Depends(get_db))
     access_token=create_token(user.name,timedelta=timedelta(minutes=30), u=user.token_version)
     user.refresh_token=refresh
     await db.commit()
-    return {'refresh_token':refresh,'access_token':access_token, 'type':'bearer'}
+    return {'refresh_token':refresh,'access_token':access_token, 'type':'bearer', 'username':user.name}
     
 @router.post('/refresh')
 async def refresh(request:Request,refresh_token=Cookie(), db:AsyncSession=Depends(get_db), request_id:str=Header(None, alias='x-request-id')):
@@ -145,8 +145,8 @@ async def refresh(request:Request,refresh_token=Cookie(), db:AsyncSession=Depend
     await token_check(refresh_token, user.token_version)
     if not(user.refresh_token==refresh_token): 
         logger.info(f'Refresh failed for user: {user.name}')        
-        return JSONResponse({'message':'Неправильный токен'},status_code=401, headers={'x-request-id':request_id})
-    response=JSONResponse({'status':'ok'})
+        return JSONResponse({'message':'Неправильный токен'},status_code=401, headers={'x-request-id':request_id, 'username':user.name})
+    response=JSONResponse({'status':'ok'},headers={'username':user.name})
     response.set_cookie('access_token',create_token(user.name, timedelta(hours=1), u=user.token_version),path='/')
     logger.info(f'Refresh successful for user: {user.name}')    
     return response
@@ -159,7 +159,7 @@ async def confirm(session_id=Query(), db:AsyncSession=Depends(get_db)):
     if not result: raise HTTPException(404,'Такого пользователя нет')
     user=result[0]
     refresh=create_token(user.name, timedelta(days=30), u=user.token_version)
-    response=RedirectResponse('/mainpage',status_code=303)
+    response=RedirectResponse('/mainpage',status_code=303 ,headers={'username':user.name})
     response.set_cookie('access_token', create_token(user.name, timedelta(minutes=60), u=user.token_version),path='/')
     response.set_cookie('refresh_token', refresh, max_age=3600*24*30, path='/')
     logger.info(f'Successful confirm for user: {user.name}')
@@ -185,6 +185,7 @@ async def add_lot(data=Body(), access_token=Cookie(), db:AsyncSession=Depends(ge
     logger.info(f'New lot: {data['title']}')
     LOTS_COUNTER.inc()
     await manager.broadcast({'type':'bid'})
+    return JSONResponse({'status':'ok'}, headers={'username':user.name})
 
 @router.get('/lots')
 async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
@@ -217,7 +218,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
             except Exception as e: break
     ACTIVE_LOTS_COUNTER.set(len(all_lots))
     await r.setex(f'lots:{user.name}',60, json.dumps(all_lots))
-    return {'lots':all_lots}
+    return JSONResponse({'lots':all_lots, 'username':user.name}, headers={'username':user.name})
 
 @router.post('/lots/{id}/bid')
 async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db), data=Body(), key:str=Header(None, alias='Idenpotincy-key')):
@@ -259,6 +260,7 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
         try: await channel.default_exchange.publish(routing_key='main_queue', message=message_rabbitmq) #type:ignore 
         except (DeliveryError, PublishError) as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
     await delete_keys('lots*')
+    return {'username':user.name}
 
 @router.get('/messages')
 async def messages(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
@@ -272,7 +274,7 @@ async def messages(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
         message=i[0]
         all_messages.append({'status':message.status, 'text':message.text,'created_at':message.created_at.strftime('%Y.%M.%d %H:%M')})
     await r.setex(f'{user.name}:messages',60,json.dumps(all_messages))
-    return {'messages':all_messages}
+    return JSONResponse({'messages':all_messages, 'username':user.name}, headers={'username':user.name})
 
 @router.delete('/lots/{id}')
 async def delete_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)):
@@ -288,6 +290,7 @@ async def delete_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_
     await delete_keys('lots*')
     await manager.broadcast({'type':'bid'})
     logger.info(f'Deleted lot: {title}')
+    return {'username':user.name}
 
 @router.get('/winlot')
 async def winlots():
@@ -311,4 +314,4 @@ async def load_winlots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
             try: all_winlots.append({'title':i[1], 'contact':i[-1]})
             except Exception as e: break
     await r.setex(f'{user.name}:win',60, json.dumps(all_winlots))
-    return {'lots':all_winlots}
+    return JSONResponse({'lots':all_winlots, 'username':user.name}, headers={'username':user.name})

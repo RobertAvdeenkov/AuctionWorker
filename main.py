@@ -59,10 +59,15 @@ async def metrics(request:Request, call_next):
     response=await call_next(request)
     final_time=time.time() - start
     response.headers["X-Request-ID"] = f'{users_request_id if users_request_id else request_id}'
+    try:
+        username=response.json().get('username')
+    except: 
+        username=response.headers.get('username')
+    if username==None: username='anonymous'
 
     COUNTER.labels(method=request.method, endpoint=request.url.path, status=response.status_code).inc()
     REQUEST_LATENCY.labels(method=request.method, endpoint=request.url.path).observe(final_time)
-    logger.info(f'status: {response.status_code} request_id: {users_request_id if users_request_id else request_id} endpoint: {request.url.path} method: {request.method}')
+    logger.info(f'status: {response.status_code} request_id: {users_request_id if users_request_id else request_id} endpoint: {request.url.path} method: {request.method} {f'user: {username}' if username else ''}')
     return response
 
 @app.get('/health')
