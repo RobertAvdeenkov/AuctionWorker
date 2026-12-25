@@ -46,6 +46,7 @@ async def main():
                     except (DeliveryError, PublishError) as e: logger.info(f'DeliveryError! ID:{message_rabbitmq.correlation_id}\nReason:{e.reason}')
                 try:
                     await bot.send_message(chat_id=int(body['tg']), text=f'Вашу ставку в {body['title']} перебили!')
+                    await r.delete(f'{body['id']}:tg:message')
                 except:
                     await r.set((f'{body['id']}:tg:message'), count)
                     message_rabbitmq=pika.Message(json.dumps({'tg':body['tg'], 'id':body['id'], 'title':body['title'], 'type':'retry'}).encode())

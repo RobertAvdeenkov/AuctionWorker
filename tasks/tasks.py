@@ -205,7 +205,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
         lots.user_id
     FROM lots
     LEFT JOIN bids ON bids.lot_id = lots.id
-    WHERE lots.ends_at > CURRENT_TIMESTAMP
+    WHERE lots.ends_at > CURRENT_TIMESTAMP and lots.deleted_at is NULL
     AND (bids.price IS NULL OR bids.price = (
         SELECT MAX(price) FROM bids WHERE lot_id = lots.id
     ))
@@ -228,13 +228,14 @@ async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)
     if key_data: raise HTTPException(409,'Повторный запрос')
     await r.setex(f'keys:{key}', 3600, str(key))
     result=(await db.execute(text(f'''
-    select lots.id, lots.current_price, MAX(bids.by), MAX(bids.price), lots.ends_at, lots.title, bids.lot_id, lots.lot_extension
+    select lots.id, lots.current_price, MAX(bids.by), MAX(bids.price), lots.ends_at, lots.title, bids.lot_id, lots.lot_extension, lots.deleted_at
     from lots
     full outer JOIN bids ON lots.id=bids.lot_id
     where lots.id={id}
-    group by lots.id, bids.lot_id
+    GROUP BY lots.id, lots.current_price, lots.ends_at, lots.title, lots.lot_extension, lots.deleted_at;
     '''))).first()
     if not(result): raise HTTPException(404,'Такого лота нет!')
+    if result[8]: raise HTTPException(410,'Лот был удален')
     date=result[4]
     if date<datetime.now():raise HTTPException(403,'Аукцион закончился')
     new_price=int(data['amount'])
@@ -283,9 +284,10 @@ async def delete_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_
     result=(await db.execute(select(Lot).filter(Lot.id==id))).first()
     if not(result): raise HTTPException(404,'Такого лота нет')
     lot=result[0]
+    if lot.deleted_at: raise HTTPException(400,'Лот уже удален')
     title=lot.title
     if lot.user_id!=user.id: raise HTTPException(403,'Вы не владелец лота!')
-    await db.delete(lot)
+    lot.deleted_at=datetime.now()
     await db.commit()
     await delete_keys('lots*')
     await manager.broadcast({'type':'bid'})
@@ -306,7 +308,7 @@ async def load_winlots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     select lots.id, lots.title, lots.contact, bids.by, MAX(bids.price), MAX(lots.contact)
     from lots
     INNER join bids ON bids.lot_id=lots.id
-    where lots.ends_at<CURRENT_TIMESTAMP and bids.by=:user_name
+    where lots.ends_at<CURRENT_TIMESTAMP and bids.by=:user_name and lots.deleted_at is NULL
     group by lots.id, lots.title, lots.contact, bids.by
     '''), {'user_name':user.name})).all()
     all_winlots=[]
