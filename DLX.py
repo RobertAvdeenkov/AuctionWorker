@@ -4,7 +4,7 @@ import os
 from logger import logger
 import asyncio
 import json
-from models import Lot
+from models import Lot,Bid
 from database import SessionLocal
 from sqlalchemy import text,delete
 from aiogram import Bot
@@ -57,6 +57,7 @@ async def send_deleted_lot():
             all_ids=[i[0] for i in result]
             if all_ids:
                 await db.execute(delete(Lot).where(Lot.id.in_(all_ids)))
+                await db.execute(delete(Bid).where(Bid.lot_id.in_(all_ids)))
                 await db.commit()
                 for i in result:
                     if i[4] and TOKEN:
