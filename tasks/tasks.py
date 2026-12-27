@@ -209,7 +209,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     AND (bids.price IS NULL OR bids.price = (
         SELECT MAX(price) FROM bids WHERE lot_id = lots.id
     ))
-    ORDER BY lots.ends_at DESC
+    ORDER BY CASE WHEN lots.user_id IN ({user.id}) THEN 0 ELSE 1 END, lots.user_id, lots.ends_at;
     '''))).all()
     all_lots=[]
     if lots:
