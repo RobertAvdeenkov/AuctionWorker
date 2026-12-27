@@ -4,7 +4,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import Command
 from database import SessionLocal
 from sqlalchemy import select
-from models import User
+from models import User,Lot
 import bcrypt
 from fastapi import FastAPI
 import asyncio
@@ -35,6 +35,14 @@ def spawn(coro):
     t.add_done_callback(background_tasks.discard)
     return t
 
+async def get_user_tg(call,state, name):
+    async with SessionLocal() as db: #type:ignore
+        result=(await db.execute(select(User).filter(User.name==name))).first()
+        if not(result):
+            return None
+        user=result[0]
+        return user
+
 bot=Bot(token=Token)
 dp=Dispatcher()
 
@@ -45,6 +53,7 @@ async def start(message:types.Message, state:FSMContext):
     builder=InlineKeyboardBuilder()
     if user:
         builder.button(text='Настройки', callback_data='settings')
+        builder.button(text='Восстановить лоты', callback_data='return_lot')
         builder.adjust(1)
         await message.answer(f'''
         Здравствуйте, {user}!
@@ -91,17 +100,15 @@ async def settings(call: types.CallbackQuery, state:FSMContext):
     name=data.get('user')
     if name:
         builder=InlineKeyboardBuilder()
-        async with SessionLocal() as db: #type:ignore
-            result=(await db.execute(select(User).filter(User.name==name))).first()
-            if not(result):
-                await call.message.answer('Произошла ошибка') #type:ignore
-                await state.clear()
-                return
-            user=result[0]
-            builder.button(text=f'{'Включить' if not(user.distribution) else 'Отключить'} рассылку', callback_data='distribution')
-            builder.button(text=f'{'Включить' if not(user.fa2) else 'Отключить'} двойную аутентификацию', callback_data='auth_setting')
-            await call.message.answer('Настройки', reply_markup=builder.as_markup())#type:ignore
+        user=await get_user_tg(call,state, name)
+        if not(user):
+            await call.message.answer('Произошла ошибка')#type:ignore
+            await state.clear()
             return
+        builder.button(text=f'{'Включить' if not(user.distribution) else 'Отключить'} рассылку', callback_data='distribution') 
+        builder.button(text=f'{'Включить' if not(user.fa2) else 'Отключить'} двойную аутентификацию', callback_data='auth_setting') 
+        await call.message.answer('Настройки', reply_markup=builder.as_markup())#type:ignore
+        return
     else:
         await call.message.answer('Введите /start, чтобы продолжить')#type:ignore
         return
@@ -113,12 +120,11 @@ async def distribution_setting(call: types.CallbackQuery, state:FSMContext):
     if name:
         builder=InlineKeyboardBuilder()
         async with SessionLocal() as db: #type:ignore
-            result=(await db.execute(select(User).filter(User.name==name))).first()
-            if not(result):
+            user=await get_user_tg(call,state,name)
+            if not(user):
                 await call.message.answer('Произошла ошибка')#type:ignore
                 await state.clear()
                 return
-            user=result[0]
             if user.distribution==False:
                 user.distribution=True
             else:
@@ -134,12 +140,11 @@ async def auth_setting(call: types.CallbackQuery, state:FSMContext):
     if name:
         builder=InlineKeyboardBuilder()
         async with SessionLocal() as db: #type:ignore
-            result=(await db.execute(select(User).filter(User.name==name))).first()
-            if not(result):
+            user=await get_user_tg(call,state,name)
+            if not(user):
                 await call.message.answer('Произошла ошибка')#type:ignore
                 await state.clear()
                 return
-            user=result[0]
             if user.fa2==False:
                 user.fa2=True
             else:
@@ -154,14 +159,13 @@ async def not_me_security(call: types.CallbackQuery, state:FSMContext):
     name=data.get('user')
     if name and call.message:
         async with SessionLocal() as db: #type:ignore
-            result=(await db.execute(select(User).filter(User.name==name))).first()
-            if not(result):
+            user=await get_user_tg(state,call,name)
+            if not(user):
                 await call.message.answer('Произошла ошибка')#type:ignore
                 await state.clear()
                 return
             session_id=call.message.text.split('Session_id:')[1].strip() #type: ignore
             await r.publish('auth_ws', json.dumps({'id':session_id, 'type':'decline'}))
-            user=result[0]
             user.token_version+=1
             await db.commit()
             await bot.delete_message(chat_id=call.message.chat.id, message_id=call.message.message_id)
@@ -196,18 +200,65 @@ async def its_me_security(call:types.CallbackQuery, state:FSMContext):
     name=data.get('user')
     if call.message:
         async with SessionLocal() as db: #type:ignore
-            result=(await db.execute(select(User).filter(User.name==name))).first()
-            if not(result):
+            user=await get_user_tg(call,state, name)
+            if not(user):
                 await call.message.answer('Произошла ошибка')#type:ignore
                 await state.clear()
                 return
-        user=result[0]
         session_id=call.message.text.split('Session_id:')[1].strip() #type:ignore
         await call.message.answer('Отлично! Рекомендуем не отключать рассылку')
         await r.setex(f'2fa_confirmed:{session_id}', 300, user.id)
         await r.publish('auth_ws', json.dumps({'id':session_id, 'type':'access'}))
         await bot.delete_message(chat_id=call.message.chat.id, message_id=call.message.message_id)
     return
+
+@dp.callback_query(F.data=='return_lot')
+async def return_lot_menu(call:types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if call.message:
+        async with SessionLocal() as db: #type:ignore
+            user=await get_user_tg(call,state, name)
+            if not(user):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            all_lots=(await db.execute(select(Lot).filter(Lot.user_id==user.id, Lot.deleted_at!=None))).all()
+            builder=InlineKeyboardBuilder()
+            if not(all_lots):
+                await call.message.answer('У вас нет удаленных лотов!')
+                return
+            for i in all_lots:
+                lot=i[0]
+                builder.button(text=f'{lot.title}', callback_data=f'return_lot:{lot.id}')
+            builder.adjust(2)
+            await call.message.answer('Выберите из списка', reply_markup=builder.as_markup())
+            return
+
+@dp.callback_query(F.data.startswith('return_lot:'))
+async def return_lot(call:types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    id=int(call.data.split(':')[1])#type:ignore
+    if call.message:
+        async with SessionLocal() as db: #type:ignore
+            user=await get_user_tg(call,state, name)
+            if not(user):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            result=(await db.execute(select(Lot).filter(Lot.id==id))).first()
+            if not(result): 
+                await call.message.answer('Такого лота у вас нет')
+                return
+            lot=result[0]
+            if lot.user_id!=user.id:
+                await call.message.answer('Такого лота у вас нет')
+                return
+            lot.deleted_at=None
+            await db.commit()
+            await call.message.answer(f'Лот {lot.title} успешно восстановлен')
+            return
 
 @dp.message(Command('logout'))
 async def logout(message:types.Message, state:FSMContext):
