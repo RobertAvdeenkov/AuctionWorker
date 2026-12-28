@@ -12,38 +12,6 @@ async function fetchWithAuth(url, options = {}) {
     return response;
 }
 
-async function loadLots() {
-    const response = await fetchWithAuth('/lots');
-    const data = await response.json();
-    const container = document.getElementById('lots');
-    container.innerHTML = '';
-
-    if (!data.lots || data.lots.length === 0) {
-        container.innerHTML = '<div class="empty">Лотов пока нет ¯\\_(ツ)_/¯</div>';
-        return;
-    }
-
-    data.lots.forEach(lot => {
-        container.innerHTML += `
-            <div class="frame">
-                <div class="lot">
-                    <h3>${lot.title}</h3>
-                    <div class="price">Текущая ставка: ${lot.current_price} ₽</div>
-                    <div class="time">До конца: ${lot.ends_at}</div>
-                    <div class="meta">Лидер: ${lot.leader || 'нет'}</div>
-                    <div class="meta">Контакты: ${lot.contact}</div>
-                    ${lot.is_owner ? `<button onclick="deleteLot(${lot.id})" style="background-color: #f44336; color: white;">Удалить лот</button>` : `
-                    <div class="bid-form">
-                        <input type="number" id="bid-${lot.id}" placeholder="Ваша ставка">
-                        <button onclick="placeBid(${lot.id})">Сделать ставку</button>
-                    </div>`}
-                </div>
-            </div>
-            <p></p>
-        `;
-    });
-}
-
 async function createLot() {
     const title = document.getElementById('lotTitle').value;
     const price = document.getElementById('lotPrice').value;

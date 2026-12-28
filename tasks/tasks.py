@@ -188,7 +188,7 @@ async def add_lot(data=Body(), access_token=Cookie(), db:AsyncSession=Depends(ge
     return JSONResponse({'status':'ok'}, headers={'username':user.name})
 
 @router.get('/lots')
-async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
+async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db), limit:int=Query(ge=1)):
     user=await get_by_token(access_token,db)
     await token_check(access_token, user.token_version)
     data=await r.get(f'lots:{user.name}')
@@ -210,6 +210,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
         SELECT MAX(price) FROM bids WHERE lot_id = lots.id
     ))
     ORDER BY CASE WHEN lots.user_id IN ({user.id}) THEN 0 ELSE 1 END, lots.user_id, lots.ends_at;
+    LIMIT {limit*10}
     '''))).all()
     all_lots=[]
     if lots:
