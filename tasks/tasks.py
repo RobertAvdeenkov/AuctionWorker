@@ -188,7 +188,7 @@ async def add_lot(data=Body(), access_token=Cookie(), db:AsyncSession=Depends(ge
     return JSONResponse({'status':'ok'}, headers={'username':user.name})
 
 @router.get('/lots')
-async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db), limit:int=Query(ge=1)):
+async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     user=await get_by_token(access_token,db)
     await token_check(access_token, user.token_version)
     data=await r.get(f'lots:{user.name}')
@@ -209,8 +209,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db), limit
     AND (bids.price IS NULL OR bids.price = (
         SELECT MAX(price) FROM bids WHERE lot_id = lots.id
     ))
-    ORDER BY CASE WHEN lots.user_id IN ({user.id}) THEN 0 ELSE 1 END, lots.user_id, lots.ends_at;
-    LIMIT {limit*10}
+    ORDER BY CASE WHEN lots.user_id IN ({user.id}) THEN 0 ELSE 1 END, lots.user_id, lots.ends_at
     '''))).all()
     all_lots=[]
     if lots:
@@ -220,6 +219,20 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db), limit
     ACTIVE_LOTS_COUNTER.set(len(all_lots))
     await r.setex(f'lots:{user.name}',60, json.dumps(all_lots))
     return JSONResponse({'lots':all_lots, 'username':user.name}, headers={'username':user.name})
+
+@router.patch('/rename/{id}')
+async def rename_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db), data=Body()):
+    user=await get_by_token(access_token,db)
+    await token_check(access_token, user.token_version)
+    result=(await db.execute(select(Lot).filter(Lot.id==id))).first()
+    if not(result): raise HTTPException(404,'Такого лота нет!')
+    lot=result[0]
+    if lot.user_id!=user.id:
+        raise HTTPException(404,'Такого лота нет!')
+    lot.title=data['new_name']
+    await db.commit()
+    await delete_keys('lots*')
+    return JSONResponse({'status':'ok'})
 
 @router.post('/lots/{id}/bid')
 async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db), data=Body(), key:str=Header(None, alias='Idenpotincy-key')):
