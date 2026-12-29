@@ -26,6 +26,9 @@ async def fetch(endpoint, method, cookies=None, data=None, json=False, jsondata=
         elif method=='delete':
             response=await client.delete(endpoint, cookies=cookies if cookies else {}, headers=headers if headers else {})
             return response.status_code if not(json) else (response.status_code, response.json(), response.headers)
+        elif method=='patch':
+            response=await client.patch(endpoint, cookies=cookies if cookies else {}, headers=headers if headers else {}, data=data if data else {}, json=jsondata if jsondata else {})
+            return response.status_code if not(json) else (response.status_code, response.json(), response.headers)
 
 engine=create_async_engine('sqlite+aiosqlite:///test_auction.db')
 sync_engine=create_engine('sqlite:///test_auction.db')
@@ -150,6 +153,24 @@ async def test_bids_deleted_lot():
     await fetch('/lots/1','delete', cookies={'access_token':create_token('test',timedelta(hours=1),1)})
     response=await fetch('/lots/1/bid', 'post', cookies={'access_token':create_token('new', timedelta(hours=1),1)}, jsondata={'amount':'1200'}, headers={'Idenpotincy-key':secrets.token_hex(16)})
     assert response==410
+
+async def test_rename_lot():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    await fetch('/lots','post', jsondata={'title':'test','price':'100','ends_at':'2026-12-31T21:20','contact':'123'}, cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    response=await fetch('/rename/1', 'patch', cookies={'access_token':create_token('test',timedelta(hours=1),1)}, jsondata={'new_name':'test2'})
+    assert response==200
+
+async def test_rename_lot_not_found():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    response=await fetch('/rename/1', 'patch', cookies={'access_token':create_token('test',timedelta(hours=1),1)}, jsondata={'new_name':'test2'},json=True)
+    assert response[1]['detail']=='Такого лота нет!' #type:ignore
+
+async def test_rename_lot_deleted():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    await fetch('/lots','post', jsondata={'title':'test','price':'100','ends_at':'2026-12-31T21:20','contact':'123'}, cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    await fetch('/lots/1','delete', cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    response=await fetch('/rename/1', 'patch', cookies={'access_token':create_token('test',timedelta(hours=1),1)}, jsondata={'new_name':'test2'},json=True)
+    assert response[1]['detail']=='Лот был удален' #type:ignore
 
 async def test_confirm():
     await r.setex(f'fa_confirmed:123', 60, 1)

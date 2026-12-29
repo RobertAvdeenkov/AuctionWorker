@@ -227,6 +227,8 @@ async def rename_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_
     result=(await db.execute(select(Lot).filter(Lot.id==id))).first()
     if not(result): raise HTTPException(404,'Такого лота нет!')
     lot=result[0]
+    if lot.deleted_at:
+        raise HTTPException(404,'Лот был удален')
     if lot.user_id!=user.id:
         raise HTTPException(404,'Такого лота нет!')
     lot.title=data['new_name']
