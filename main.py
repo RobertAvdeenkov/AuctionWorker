@@ -17,7 +17,7 @@ metric=make_asgi_app()
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=False,
-    allow_methods=['GET','POST','DELETE'],
+    allow_methods=['GET','POST','DELETE', 'PATCH'],
     allow_headers=['*'],
     allow_origins=['http://127.0.0.1:8000']
 )
