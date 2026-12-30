@@ -33,7 +33,7 @@ class Lot(Base):
     lot_extension=Column(Integer, default=0)
 
     user=relationship('User',back_populates='lots')
-    bids=relationship('Bid',back_populates='lot')
+    bids=relationship('Bid',back_populates='lot', cascade="all, delete")
 
 class Bid(Base):
     __tablename__='bids'

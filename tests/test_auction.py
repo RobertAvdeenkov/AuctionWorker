@@ -165,6 +165,33 @@ async def test_rename_lot_not_found():
     response=await fetch('/rename/1', 'patch', cookies={'access_token':create_token('test',timedelta(hours=1),1)}, jsondata={'new_name':'test2'},json=True)
     assert response[1]['detail']=='Такого лота нет!' #type:ignore
 
+async def test_rename_lot_forbidden():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    await fetch('/reg','post',data={'name':'new','password':'123'})
+    await fetch('/lots','post', jsondata={'title':'test','price':'100','ends_at':'2026-12-31T21:20','contact':'123'}, cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    response=await fetch('/rename/1', 'patch', cookies={'access_token':create_token('new',timedelta(hours=1),1)}, jsondata={'new_name':'test2'},json=True)
+    assert response[1]['detail']=='Этот лот не принадлежит Вам!' #type:ignore
+
+async def test_restore_lot():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    await fetch('/lots','post', jsondata={'title':'test','price':'100','ends_at':'2026-12-31T21:20','contact':'123'}, cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    await fetch('/lots/1', 'delete', cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    response=await fetch('/restore/1','patch', cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    assert response==200
+
+async def test_restore_non_deleted_lot():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    await fetch('/lots','post', jsondata={'title':'test','price':'100','ends_at':'2026-12-31T21:20','contact':'123'}, cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    response=await fetch('/restore/1','patch', cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    assert response==400
+
+async def test_restore_lot_forbidden():
+    await fetch('/reg','post',data={'name':'test','password':'123'})
+    await fetch('/reg','post',data={'name':'new','password':'123'})
+    await fetch('/lots','post', jsondata={'title':'test','price':'100','ends_at':'2026-12-31T21:20','contact':'123'}, cookies={'access_token':create_token('test',timedelta(hours=1),1)})
+    response=await fetch('/restore/1', 'patch', cookies={'access_token':create_token('new',timedelta(hours=1),1)}, json=True)
+    assert response[1]['detail']=='Этот лот не принадлежит Вам!' #type:ignore
+
 async def test_rename_lot_deleted():
     await fetch('/reg','post',data={'name':'test','password':'123'})
     await fetch('/lots','post', jsondata={'title':'test','price':'100','ends_at':'2026-12-31T21:20','contact':'123'}, cookies={'access_token':create_token('test',timedelta(hours=1),1)})

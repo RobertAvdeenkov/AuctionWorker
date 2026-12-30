@@ -230,11 +230,25 @@ async def rename_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_
     if lot.deleted_at:
         raise HTTPException(404,'Лот был удален')
     if lot.user_id!=user.id:
-        raise HTTPException(404,'Такого лота нет!')
+        raise HTTPException(403,'Этот лот не принадлежит Вам!')
     lot.title=data['new_name']
     await db.commit()
     await delete_keys('lots*')
-    return JSONResponse({'status':'ok'})
+    await manager.broadcast({'type':'bid'})
+    return JSONResponse({'status':'ok'}, headers={'username':user.name})
+
+@router.patch('/restore/{id}')
+async def restore_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db)):
+    user=await get_by_token(access_token,db)
+    await token_check(access_token, user.token_version)
+    result=(await db.execute(select(Lot).filter(Lot.id==id))).first()
+    if not result: raise HTTPException(404,'Такого лота нет')
+    lot=result[0]
+    if user.id!=lot.user_id: raise HTTPException(403,'Этот лот не принадлежит Вам!')
+    if not(lot.deleted_at): raise HTTPException(400,'Лот не был удален')
+    lot.deleted_at=None
+    await db.commit()
+    return JSONResponse({'status':'ok'}, headers={'username':user.name})
 
 @router.post('/lots/{id}/bid')
 async def bid_add(id:int, access_token=Cookie(), db:AsyncSession=Depends(get_db), data=Body(), key:str=Header(None, alias='Idenpotincy-key')):
