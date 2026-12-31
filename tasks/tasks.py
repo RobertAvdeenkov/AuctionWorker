@@ -214,7 +214,7 @@ async def get_lots(access_token=Cookie(), db:AsyncSession=Depends(get_db)):
     all_lots=[]
     if lots:
         for i in lots:
-            try: all_lots.append({'id':i[0], 'title':i[1],'current_price':i[2],'ends_at':i[3].strftime("%Y-%m-%d %H:%M"), 'leader':i[5], 'contact':i[4], 'is_owner':1 if i[-1]==user.id else 0})
+            try: all_lots.append({'id':i[0], 'title':i[1],'current_price':i[2],'ends_at':i[3], 'leader':i[5], 'contact':i[4], 'is_owner':1 if i[-1]==user.id else 0})
             except Exception as e: break
     ACTIVE_LOTS_COUNTER.set(len(all_lots))
     await r.setex(f'lots:{user.name}',60, json.dumps(all_lots))
@@ -248,6 +248,8 @@ async def restore_lot(id:int, access_token=Cookie(), db:AsyncSession=Depends(get
     if not(lot.deleted_at): raise HTTPException(400,'Лот не был удален')
     lot.deleted_at=None
     await db.commit()
+    await delete_keys('lots*')
+    await manager.broadcast({'type':'bid'})
     return JSONResponse({'status':'ok'}, headers={'username':user.name})
 
 @router.post('/lots/{id}/bid')
