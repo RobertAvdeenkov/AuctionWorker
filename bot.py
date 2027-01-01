@@ -3,7 +3,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import Command
 from database import SessionLocal
-from sqlalchemy import select
+from sqlalchemy import select,text
 from models import User,Lot
 import bcrypt
 from fastapi import FastAPI
@@ -54,6 +54,7 @@ async def start(message:types.Message, state:FSMContext):
     if user:
         builder.button(text='Настройки', callback_data='settings')
         builder.button(text='Восстановить лоты', callback_data='return_lot')
+        builder.button(text='Активные лоты', callback_data='my_lots')
         builder.adjust(1)
         await message.answer(f'''
         Здравствуйте, {user}!
@@ -275,6 +276,40 @@ async def logout(message:types.Message, state:FSMContext):
             user.tg_id=None
             await db.commit() 
             await message.answer('Вы вышли из аккаунта. Введите /start, чтобы продолжить')
+
+@dp.callback_query(F.data=='my_lots')
+async def my_lots_list(call:types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if call.message:
+        async with SessionLocal() as db: #type:ignore
+            user=await get_user_tg(call,state, name)
+            if not(user):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            result=(await db.execute(select(Lot).filter(Lot.user_id==user.id))).all()
+            result2=(await db.execute(text(f'''
+            SELECT lots.id, lots.title, lots.current_price, lots.ends_at, lots.contact, bids.by, bids.price, lots.user_id
+            FROM lots
+            LEFT JOIN bids ON bids.lot_id = lots.id
+            WHERE lots.ends_at > CURRENT_TIMESTAMP and lots.deleted_at is NULL
+            AND (bids.price IS NULL OR bids.price = (
+            SELECT MAX(price) FROM bids WHERE lot_id = lots.id)) and users.id={user.id}
+            '''))).all()
+            txt='· Ваши лоты:\n'
+            if result:
+                for i in result:
+                    txt+=f'{i.title}, {i.current_price}₽, до {i.ends_at}\n'
+            else: txt+='Здесь пока ничего нет!\n'
+            txt+='\nЛоты, где я участвую:\n'
+            if result2:
+                for i in result2:
+                    txt+=f'{i[1]}, {i[2]}₽, лидер {i[5] if i[5]!=user.name else 'вы'}, до {i[3]}\n'
+            else:
+                txt+='Здесь пока ничего нет!\n'
+            await call.message.answer(txt)
+            return
 
 @app.on_event('startup')
 async def startup():
