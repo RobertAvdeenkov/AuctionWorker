@@ -5,6 +5,8 @@ from aiogram.filters import Command
 from database import SessionLocal
 from sqlalchemy import select,text
 from models import User,Lot
+from datetime import timedelta
+from auth import create_token
 import bcrypt
 from fastapi import FastAPI
 import asyncio
@@ -13,6 +15,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from logger import logger
 from tasks.tasks import manager,r
 import bcrypt
+import httpx
 import json
 
 connection=None
@@ -24,6 +27,7 @@ class Form(StatesGroup):
     waiting_for_login = State()
     waiting_for_password = State()
     wait_for_new_password=State()
+    wait_for_new_bid=State()
 
 Token=os.getenv('TOKEN', '')
 
@@ -34,6 +38,15 @@ def spawn(coro):
     background_tasks.add(t)
     t.add_done_callback(background_tasks.discard)
     return t
+
+async def get_key(name:str):
+    cursor=0
+    while True:
+        cursor, keys= await r.scan(cursor=cursor, match=name, count=100)
+        if keys:
+            return keys
+        if cursor==0:
+            break
 
 async def get_user_tg(call,state, name):
     async with SessionLocal() as db: #type:ignore
@@ -55,6 +68,7 @@ async def start(message:types.Message, state:FSMContext):
         builder.button(text='Настройки', callback_data='settings')
         builder.button(text='Восстановить лоты', callback_data='return_lot')
         builder.button(text='Активные лоты', callback_data='my_lots')
+        builder.button(text='Сделать ставку', callback_data='make_bid')
         builder.adjust(1)
         await message.answer(f'''
         Здравствуйте, {user}!
@@ -289,27 +303,126 @@ async def my_lots_list(call:types.CallbackQuery, state:FSMContext):
                 await state.clear()
                 return
             result=(await db.execute(select(Lot).filter(Lot.user_id==user.id))).all()
-            result2=(await db.execute(text(f'''
-            SELECT lots.id, lots.title, lots.current_price, lots.ends_at, lots.contact, bids.by, bids.price, lots.user_id
-            FROM lots
-            LEFT JOIN bids ON bids.lot_id = lots.id
-            WHERE lots.ends_at > CURRENT_TIMESTAMP and lots.deleted_at is NULL
-            AND (bids.price IS NULL OR bids.price = (
-            SELECT MAX(price) FROM bids WHERE lot_id = lots.id)) and users.id={user.id}
-            '''))).all()
-            txt='· Ваши лоты:\n'
-            if result:
-                for i in result:
-                    txt+=f'{i.title}, {i.current_price}₽, до {i.ends_at}\n'
-            else: txt+='Здесь пока ничего нет!\n'
-            txt+='\nЛоты, где я участвую:\n'
-            if result2:
-                for i in result2:
-                    txt+=f'{i[1]}, {i[2]}₽, лидер {i[5] if i[5]!=user.name else 'вы'}, до {i[3]}\n'
-            else:
-                txt+='Здесь пока ничего нет!\n'
-            await call.message.answer(txt)
+            if not result:
+                await call.message.answer('У вас нет лотов!')
+            builder=InlineKeyboardBuilder()
+            for i in result:
+                lot=i[0]
+                builder.button(text=f'{lot.title}', callback_data=f'delete_lot_tg_ask:{lot.id}')
+            await call.message.answer('Выберите лот, который хотите УДАЛИТЬ', reply_markup=builder.as_markup())
+            return 
+
+@dp.callback_query(F.data.startswith('delete_lot_tg_ask:'))
+async def delete_lot_ask(call:types.CallbackQuery, state:FSMContext):
+    ids=call.data.split(':')[1] #type:ignore
+    builder=InlineKeyboardBuilder()
+    builder.button(text='Да', callback_data=f'delete_lot_tg:{ids}')
+    builder.button(text='Нет', callback_data='delete_lot_tg_not')
+    builder.adjust(2)
+    return
+
+@dp.callback_query(F.data.startswith('delete_lot_tg:'))
+async def delete_lot(call:types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if call.message:
+        async with SessionLocal() as db: #type:ignore
+            user=await get_user_tg(call,state, name)
+            if not(user):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            ids=call.data.split(':')[1] #type:ignore
+            result=(await db.execute(select(Lot).filter(Lot.id==int(ids)))).first() 
+            if not result:
+                await call.message.answer('Такого лота нет!')
+                return
+            lot=result[0]
+            if lot.user_id!=user.id or lot.deleted_at:
+                await call.message.answer('Произошла ошибка!')
+                return
+            await db.delete(lot)
+            await db.commit()
+            await call.message.answer('Успешно!')
             return
+            
+@dp.callback_query(F.data=='bid_lot')
+async def bid_lot_list(call:types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if call.message:
+        async with SessionLocal() as db: #type:ignore
+            user=await get_user_tg(call,state, name)
+            if not(user):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            result=(await db.execute(text('''
+            select lots.id, lots.title, bids.id, users.id
+            from lots
+            join bids on lots.id=bids.lot_id
+            join users on users.id=bids.user_id
+            '''))).all()
+            if not(result):
+                await call.message.answer('У вас нет таких лотов!')
+                return
+            builder=InlineKeyboardBuilder()
+            for i in result:
+                builder.button(text=f'{i[1]}', callback_data=f'make_bid:{i[0]}')
+            builder.adjust(2)
+            await call.message.answer('Выбрите из списка', reply_markup=builder.as_markup())
+            return
+
+@dp.callback_query(F.data.startswith('make_bid:'))
+async def make_bid(call:types.CallbackQuery, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if call.message:
+        async with SessionLocal() as db: #type:ignore
+            user=await get_user_tg(call,state, name)
+            if not(user):
+                await call.message.answer('Произошла ошибка')#type:ignore
+                await state.clear()
+                return
+            await r.set(f'make_bid_tg:{user.name}:{call.data.split(':')[1]}',f'{call.data.split(':')[1]}') #type:ignore
+            await state.set_state(Form.wait_for_new_bid)
+
+@dp.message(Form.wait_for_new_bid)
+async def get_bid(message:types.Message, state:FSMContext):
+    data=await state.get_data()
+    name=data.get('user')
+    if message.text:
+        if message.text.isalpha():
+            await message.answer('Введены некоректные значения')
+            return
+        async with SessionLocal() as db: #type:ignore
+            result=(await db.execute(select(User).filter(User.name==name))).first()
+            if not(result):
+                await message.answer('Произошла ошибка')
+                await state.clear()
+                return
+            user=result[0]
+            ids=await get_key(f'make_bid_tg:{user.name}:')
+            if not ids:
+                await message.answer('Произошла ошибка')
+                return
+            lot_id=await r.get(ids) #type:ignore
+            result1=(await db.execute(select(Lot).filter(Lot.id==int(lot_id)))).first() #type:ignore
+            if not result1:
+                await message.answer('Такого лота нет!')
+                return
+            lot=result1[0]
+            if int(message.text)<=lot.price+10:
+                await message.answer('Ставка дожна быть больше 10 единиц текущей цены')
+                return
+            async with httpx.AsyncClient() as client:
+                response=await client.post(f'/lots/{lot_id}/bid', data={'amount':int(message.text)}, cookies={'access_token':create_token(user.name,timedelta(minutes=30), user.token_version)})
+            if response.status_code!=200:
+                await message.answer(f'Произошла ошибка: {response.json()}')
+            else:
+                await message.answer('Успешно!')
+                await state.set_state(None)
+                return
 
 @app.on_event('startup')
 async def startup():
