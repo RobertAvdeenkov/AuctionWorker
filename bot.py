@@ -44,7 +44,7 @@ async def get_key(name:str):
     while True:
         cursor, keys= await r.scan(cursor=cursor, match=name, count=100)
         if keys:
-            return keys
+            return keys[0]
         if cursor==0:
             break
 
